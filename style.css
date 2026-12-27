@@ -1185,10 +1185,43 @@ dialog::backdrop {
 }
 
 .admin-tabs {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 20px;
+  background: #eef2ff;
+  padding: 6px;
+  border-radius: 14px;
+  border: 1px solid #e0e7ff;
+  margin: 16px 0 24px;
+  max-width: 100%;
+}
+
+.admin-tabs .admin-tab {
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 10px 20px;
+  border: none;
+  outline: none;
+  border-radius: 10px;
+  font-family: inherit;
+  font-weight: 600;
+  font-size: 14px;
+  background: transparent;
+  color: #475569;
+  cursor: pointer;
+  transition: all 0.25s ease;
+  white-space: nowrap;
+}
+
+.admin-tabs .admin-tab:hover {
+  background: #e0e7ff;
+  color: #1e293b;
+}
+
+.admin-tabs .admin-tab.active {
+  background: linear-gradient(135deg, #4f46e5, #7c3aed);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.3);
 }
 
 .admin-filter-bar {
@@ -1492,26 +1525,30 @@ dialog::backdrop {
 
 .auth-tabs {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  background: #f3f4f6;
   padding: 5px;
-  background: #f3effb;
   border-radius: 12px;
-  margin-bottom: 18px;
+  gap: 4px;
+  margin-bottom: 20px;
 }
 
 .auth-tab {
-  flex: 1 1 auto;
-  border: 0;
+  flex: 1;
+  border: none;
   background: transparent;
-  color: var(--muted);
+  color: #4b5563;
   font: inherit;
-  font-size: 0.86rem;
+  font-size: 13px;
   font-weight: 600;
-  padding: 8px 10px;
+  padding: 10px 8px;
   border-radius: 9px;
   cursor: pointer;
-  transition: background 0.2s, color 0.2s, box-shadow 0.2s;
+  transition: all 0.2s ease;
+}
+
+.auth-tab:hover {
+  background: #e5e7eb;
+  color: #111827;
 }
 
 .auth-tab.active {
