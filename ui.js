@@ -395,6 +395,22 @@
       const trxId = document.getElementById("buy-trx").value.trim();
       const errEl = document.getElementById("buy-err");
 
+      if (!name || name.length < 2) {
+        errEl.className = "form-msg err";
+        errEl.textContent = "অনুগ্রহ করে আপনার সঠিক নাম লিখুন।";
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(gmail)) {
+        errEl.className = "form-msg err";
+        errEl.textContent = "সঠিক Gmail ঠিকানা দিন।";
+        return;
+      }
+      if (!trxId || trxId.length < 4) {
+        errEl.className = "form-msg err";
+        errEl.textContent = "সঠিক Transaction ID (TrxID) বা প্রেরক নম্বর দিন।";
+        return;
+      }
+
       try {
         const order = {
           id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
