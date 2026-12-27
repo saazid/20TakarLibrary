@@ -1156,6 +1156,110 @@ dialog::backdrop {
   display: inline-block;
 }
 
+.badge-cancelled {
+  background: #fef3f2;
+  color: #b42318;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  display: inline-block;
+}
+
+.badge-registered {
+  background: #efe8fc;
+  color: var(--p);
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.badge-guest {
+  background: #f2f4f7;
+  color: #344054;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.admin-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.admin-filter-bar {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.admin-filter-bar input,
+.admin-filter-bar select {
+  margin: 0;
+}
+
+.admin-orders-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+.order-admin-card {
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+  background: #fff;
+  display: grid;
+  gap: 10px;
+}
+
+.order-admin-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.order-id-tag {
+  font-weight: 700;
+  font-size: 0.82rem;
+  color: var(--n);
+  margin-right: 6px;
+}
+
+.order-admin-body {
+  display: grid;
+  gap: 4px;
+  font-size: 0.9rem;
+  word-break: break-word;
+}
+
+.order-admin-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.user-profile-row:hover {
+  background: #faf7ff;
+}
+
+@media (min-width: 720px) {
+  .admin-filter-bar {
+    grid-template-columns: 1.5fr 1fr 1fr;
+  }
+}
+
 .admin-status-select {
   width: auto;
   min-width: 190px;
