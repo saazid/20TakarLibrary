@@ -316,6 +316,22 @@
     getUsers() {
       return load("library_users");
     },
+    isRegisteredOrder(order, usersList) {
+      if (!order) return false;
+      if (order.order_type === "registered" || order.user_id) return true;
+      const users = usersList || load("library_users");
+      const g = (order.gmail || "").trim().toLowerCase();
+      return Boolean(g && users.some(u => (u.email || "").trim().toLowerCase() === g));
+    },
+    getUserOrders(user, ordersList) {
+      if (!user) return [];
+      const orders = ordersList || load("reqs");
+      const email = (user.email || "").trim().toLowerCase();
+      return orders.filter(o =>
+        (o.user_id && o.user_id === user.id) ||
+        ((o.gmail || "").trim().toLowerCase() === email)
+      );
+    },
     registerUser(u) {
       const users = load("library_users");
       if (users.some(x => x.email.toLowerCase() === u.email.toLowerCase())) {
