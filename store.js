@@ -197,6 +197,25 @@
     }
   }
 
+  let remoteOverridesCache = null;
+
+  async function fetchRemoteOverrides() {
+    if (remoteOverridesCache) return remoteOverridesCache;
+    try {
+      const res = await fetch("/api/book-overrides");
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.persistent) {
+          remoteOverridesCache = data;
+          const localCovers = loadObj("books_cover_overrides");
+          save("books_cover_overrides", { ...localCovers, ...(data.covers || {}) });
+          return data;
+        }
+      }
+    } catch {}
+    return null;
+  }
+
   function getMergedLocalBooks() {
     ensureRecovered();
     const base = Array.isArray(global.DRIVE_BOOKS) ? global.DRIVE_BOOKS : SEED_BOOKS;
@@ -225,7 +244,27 @@
       if (db) {
         return check(await db.from("books").select("*").order("created_at", { ascending: false })) || [];
       }
+      await fetchRemoteOverrides();
       return getMergedLocalBooks();
+    },
+    async syncOverridesToServer(token, covers, featured) {
+      if (!token) return false;
+      try {
+        const res = await fetch("/api/book-overrides", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + token
+          },
+          body: JSON.stringify({ covers: covers || {}, featured: featured || {} })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          remoteOverridesCache = null;
+          return Boolean(data && data.saved);
+        }
+      } catch {}
+      return false;
     },
     async addBook(book, blob, coverUrl) {
       if (db && blob) {
