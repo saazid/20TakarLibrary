@@ -1,11 +1,25 @@
 (function () {
-  const { SECTIONS, store, shrinkImage, esc, makeCoverSvg } = window.LibraryApp;
+  const { SECTIONS, store, esc, makeCoverSvg } = window.LibraryApp;
   const adminApp = document.getElementById("admin-app");
   const dlg = document.getElementById("admin-dlg");
 
   const ADMIN_EMAIL = "admin@gmail.com";
   const ADMIN_PASS = "admin123";
   const AUTH_KEY = "20tl_admin_auth";
+  const CLOUDINARY_URL = "https://api.cloudinary.com/v1_1/w9zgpjap/image/upload";
+  const CLOUDINARY_PRESET = "library_covers";
+
+  async function uploadToCloudinary(file) {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("upload_preset", CLOUDINARY_PRESET);
+    const res = await fetch(CLOUDINARY_URL, { method: "POST", body: fd });
+    const data = await res.json();
+    if (!res.ok || !data.secure_url) {
+      throw new Error((data.error && data.error.message) || "ছবি আপলোড করা যায়নি।");
+    }
+    return data.secure_url;
+  }
 
   // Draft / staging state (committed only when Admin clicks "সেভ করুন")
   let baseBooks = [];
@@ -195,6 +209,7 @@
             <label>প্রচ্ছদের ছবি আপলোড করুন (ফাইল)
               <input id="b-file" type="file" accept="image/*">
             </label>
+            <p id="add-upload-status" class="form-msg" style="margin:-6px 0 10px;"></p>
             <label>অথবা ছবির URL দিন (ঐচ্ছিক)
               <input id="b-url" type="url" placeholder="https://example.com/cover.jpg">
             </label>
@@ -287,17 +302,30 @@
     const urlInput = document.getElementById("b-url");
     const previewWrap = document.getElementById("cover-preview-wrap");
     const previewImg = document.getElementById("cover-preview");
-    let uploadedBlob = null;
+    const uploadStatus = document.getElementById("add-upload-status");
+    const addDraftBtn = document.getElementById("add-draft-btn");
     let uploadedDataUrl = "";
 
     fileInput.addEventListener("change", async () => {
       const f = fileInput.files[0];
       if (!f) return;
-      const res = await shrinkImage(f);
-      uploadedBlob = res.blob;
-      uploadedDataUrl = res.url;
-      previewImg.src = uploadedDataUrl;
-      previewWrap.style.display = "block";
+      uploadStatus.className = "form-msg";
+      uploadStatus.textContent = "⏳ ছবি আপলোড হচ্ছে...";
+      addDraftBtn.disabled = true;
+      try {
+        const secureUrl = await uploadToCloudinary(f);
+        uploadedDataUrl = secureUrl;
+        urlInput.value = secureUrl;
+        previewImg.src = secureUrl;
+        previewWrap.style.display = "block";
+        uploadStatus.className = "form-msg ok";
+        uploadStatus.textContent = "✓ ছবি আপলোড সম্পন্ন! (Cloudinary)";
+      } catch (err) {
+        uploadStatus.className = "form-msg err";
+        uploadStatus.textContent = "আপলোড ব্যর্থ হয়েছে: " + (err.message || "আবার চেষ্টা করুন");
+      } finally {
+        addDraftBtn.disabled = false;
+      }
     });
 
     urlInput.addEventListener("input", () => {
@@ -332,7 +360,7 @@
         ...bookObj,
         cover: finalCover,
         book: bookObj,
-        blob: uploadedBlob,
+        blob: null,
         coverUrl: finalCover
       });
       lastSavedMsg = "";
@@ -429,7 +457,6 @@
         btn.addEventListener("click", () => {
           const b = books.find(x => x.id === btn.dataset.coverId);
           if (!b) return;
-          let newBlob = null;
           let newUrl = "";
           dlg.innerHTML = `
             <div class="modal-head">
@@ -441,6 +468,7 @@
               <label>নতুন প্রচ্ছদের ছবি (ফাইল)
                 <input id="cov-file" type="file" accept="image/*">
               </label>
+              <p id="cov-upload-status" class="form-msg" style="margin:-6px 0 10px;"></p>
               <label>অথবা ছবির URL দিন
                 <input id="cov-url" type="url" placeholder="https://example.com/cover.jpg">
               </label>
@@ -448,24 +476,40 @@
               <button type="button" id="cov-save" class="btn btn-full">খসড়ায় যোগ করুন</button>
             </div>
           `;
+          const covSaveBtn = document.getElementById("cov-save");
+          const covStatus = document.getElementById("cov-upload-status");
+          const covUrlInput = document.getElementById("cov-url");
           document.getElementById("cov-close").addEventListener("click", () => dlg.close());
           document.getElementById("cov-file").addEventListener("change", async e => {
             const f = e.target.files[0];
             if (!f) return;
-            const res = await shrinkImage(f);
-            newBlob = res.blob;
-            newUrl = res.url;
-            document.getElementById("cov-prev").src = newUrl;
-          });
-          document.getElementById("cov-url").addEventListener("input", e => {
-            if (!newUrl && e.target.value.trim()) {
-              document.getElementById("cov-prev").src = e.target.value.trim();
+            covStatus.className = "form-msg";
+            covStatus.textContent = "⏳ ছবি আপলোড হচ্ছে...";
+            covSaveBtn.disabled = true;
+            try {
+              const secureUrl = await uploadToCloudinary(f);
+              newUrl = secureUrl;
+              covUrlInput.value = secureUrl;
+              document.getElementById("cov-prev").src = secureUrl;
+              covStatus.className = "form-msg ok";
+              covStatus.textContent = "✓ ছবি আপলোড সম্পন্ন! (Cloudinary)";
+            } catch (err) {
+              covStatus.className = "form-msg err";
+              covStatus.textContent = "আপলোড ব্যর্থ হয়েছে: " + (err.message || "আবার চেষ্টা করুন");
+            } finally {
+              covSaveBtn.disabled = false;
             }
           });
-          document.getElementById("cov-save").addEventListener("click", () => {
-            const finalUrl = newUrl || document.getElementById("cov-url").value.trim();
+          covUrlInput.addEventListener("input", e => {
+            if (e.target.value.trim()) {
+              newUrl = e.target.value.trim();
+              document.getElementById("cov-prev").src = newUrl;
+            }
+          });
+          covSaveBtn.addEventListener("click", () => {
+            const finalUrl = newUrl || covUrlInput.value.trim();
             if (!finalUrl) return;
-            draftCovers[b.id] = { blob: newBlob, url: finalUrl };
+            draftCovers[b.id] = { blob: null, url: finalUrl };
             lastSavedMsg = "";
             dlg.close();
             renderDashboard();
