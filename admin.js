@@ -30,6 +30,7 @@
   let draftFeatured = {};
   let draftOrderStatuses = {};
   let draftOrderDeletes = new Set();
+  let draftUserDeletes = new Set();
   let lastSavedMsg = "";
   let activeTab = "orders"; // "orders" | "users" | "books"
 
@@ -72,7 +73,8 @@
       Object.keys(draftCovers).length > 0 ||
       Object.keys(draftFeatured).length > 0 ||
       Object.keys(draftOrderStatuses).length > 0 ||
-      draftOrderDeletes.size > 0
+      draftOrderDeletes.size > 0 ||
+      draftUserDeletes.size > 0
     );
   }
 
@@ -83,7 +85,8 @@
       Object.keys(draftCovers).length +
       Object.keys(draftFeatured).length +
       Object.keys(draftOrderStatuses).length +
-      draftOrderDeletes.size
+      draftOrderDeletes.size +
+      draftUserDeletes.size
     );
   }
 
@@ -94,6 +97,7 @@
     draftFeatured = {};
     draftOrderStatuses = {};
     draftOrderDeletes = new Set();
+    draftUserDeletes = new Set();
   }
 
   function isLoggedIn() {
@@ -185,6 +189,9 @@
     for (const id of draftOrderDeletes) {
       await store.delReq(id);
     }
+    for (const id of draftUserDeletes) {
+      store.delUser(id);
+    }
     resetDraftState();
     lastSavedMsg = "✓ সফলভাবে সেভ হয়েছে! লাইভ ওয়েবসাইটে সব পরিবর্তন যুক্ত হয়েছে।";
     await loadAndRender();
@@ -199,7 +206,7 @@
     const books = getWorkingBooks();
     const activeBooksCount = books.filter(b => !b._pendingDelete).length;
     const reqs = getWorkingReqs();
-    const users = store.getUsers();
+    const users = store.getUsers().filter(u => !draftUserDeletes.has(u.id));
     const findBook = id => books.find(b => b.id === id);
     const bookTitle = id => esc(findBook(id)?.name || "মুছে ফেলা বই");
     const dirty = hasPendingChanges();
@@ -238,9 +245,9 @@
 
         <!-- Admin Navigation Tabs -->
         <div class="admin-tabs" role="tablist">
-          <button type="button" class="pill ${activeTab === "orders" ? "active" : ""}" data-admin-tab="orders">📋 সকল অর্ডার (${reqs.length})</button>
-          <button type="button" class="pill ${activeTab === "users" ? "active" : ""}" data-admin-tab="users">👥 পাঠক প্রোফাইলসমূহ (${users.length})</button>
-          <button type="button" class="pill ${activeTab === "books" ? "active" : ""}" data-admin-tab="books">📚 বই পরিচালনা (${activeBooksCount})</button>
+          <button type="button" class="admin-tab ${activeTab === "orders" ? "active" : ""}" data-admin-tab="orders">📋 সকল অর্ডার (${reqs.length})</button>
+          <button type="button" class="admin-tab ${activeTab === "users" ? "active" : ""}" data-admin-tab="users">👥 পাঠক প্রোফাইলসমূহ (${users.length})</button>
+          <button type="button" class="admin-tab ${activeTab === "books" ? "active" : ""}" data-admin-tab="books">📚 বই পরিচালনা (${activeBooksCount})</button>
         </div>
 
         <!-- Tab 1: All Orders (Registered + Guest) -->
@@ -517,13 +524,24 @@
                 <small style="color:var(--muted);word-break:break-word;">📧 ${esc(u.email)} • 📱 ${esc(u.phone || "নেই")} • যোগদান: ${esc(createdStr)}</small>
               </div>
             </div>
-            <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+            <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;flex-wrap:wrap;">
               <span class="badge-done">মোট অর্ডার: ${uOrders.length}টি</span>
-              <button type="button" class="btn btn-sm btn-yellow">বিস্তারিত →</button>
+              <button type="button" class="btn btn-sm btn-yellow" data-user-view="${esc(u.id)}">বিস্তারিত →</button>
+              <button type="button" class="btn-act btn-act-delete" data-user-del="${esc(u.id)}">🗑 রিমুভ করুন</button>
             </div>
           </div>
         `;
       }).join("");
+
+      listEl.querySelectorAll("[data-user-del]").forEach(btn => {
+        btn.addEventListener("click", e => {
+          e.stopPropagation();
+          if (!confirm("আপনি কি এই পাঠককে তালিকা থেকে রিমুভ করতে চান?")) return;
+          draftUserDeletes.add(btn.dataset.userDel);
+          lastSavedMsg = "";
+          renderDashboard();
+        });
+      });
 
       listEl.querySelectorAll("[data-user-id]").forEach(row => {
         row.addEventListener("click", () => {
