@@ -201,16 +201,29 @@
 
   async function fetchRemoteOverrides() {
     if (remoteOverridesCache) return remoteOverridesCache;
+    const mergedCovers = {};
+    const mergedFeatured = {};
     try {
-      const res = await fetch("/api/book-overrides");
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.persistent) {
-          remoteOverridesCache = data;
-          const localCovers = loadObj("books_cover_overrides");
-          save("books_cover_overrides", { ...localCovers, ...(data.covers || {}) });
-          return data;
+      const [ovRes, cldRes] = await Promise.all([
+        fetch("/api/book-overrides").catch(() => null),
+        fetch("/api/cloudinary-sync").catch(() => null)
+      ]);
+      if (cldRes && cldRes.ok) {
+        const cldData = await cldRes.json().catch(() => null);
+        if (cldData && cldData.ok && cldData.byBookId) {
+          Object.assign(mergedCovers, cldData.byBookId);
         }
+      }
+      if (ovRes && ovRes.ok) {
+        const ovData = await ovRes.json().catch(() => null);
+        if (ovData && ovData.persistent) {
+          Object.assign(mergedCovers, ovData.covers || {});
+          Object.assign(mergedFeatured, ovData.featured || {});
+        }
+      }
+      if (Object.keys(mergedCovers).length || Object.keys(mergedFeatured).length) {
+        remoteOverridesCache = { covers: mergedCovers, featured: mergedFeatured };
+        return remoteOverridesCache;
       }
     } catch {}
     return null;
@@ -221,8 +234,14 @@
     const base = Array.isArray(global.DRIVE_BOOKS) ? global.DRIVE_BOOKS : SEED_BOOKS;
     const added = load("books_custom_adds");
     const deleted = new Set(load("books_deleted_ids"));
-    const overrides = loadObj("books_cover_overrides");
-    const featOverrides = loadObj("books_featured_overrides");
+    const overrides = {
+      ...loadObj("books_cover_overrides"),
+      ...((remoteOverridesCache && remoteOverridesCache.covers) || {})
+    };
+    const featOverrides = {
+      ...loadObj("books_featured_overrides"),
+      ...((remoteOverridesCache && remoteOverridesCache.featured) || {})
+    };
 
     return [...added, ...base]
       .filter(b => !deleted.has(b.id))
