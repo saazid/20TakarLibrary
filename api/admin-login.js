@@ -1,10 +1,4 @@
-const crypto = require("crypto");
-
-function safeEqual(a, b) {
-  const ha = crypto.createHash("sha256").update(String(a || "")).digest();
-  const hb = crypto.createHash("sha256").update(String(b || "")).digest();
-  return crypto.timingSafeEqual(ha, hb);
-}
+const { safeEqual, signToken, verifyActivePassword } = require("./_auth");
 
 module.exports = async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
@@ -46,13 +40,13 @@ module.exports = async function handler(req, res) {
   }
 
   const emailOk = safeEqual(email, expectedEmail);
-  const passOk = safeEqual(password, expectedPassword);
+  const passOk = await verifyActivePassword(password);
 
   if (!emailOk || !passOk) {
     return res.status(401).json({ authenticated: false, error: "ইমেইল বা পাসওয়ার্ড সঠিক নয়।" });
   }
 
-  const token = crypto.randomBytes(32).toString("hex");
+  const token = signToken(expectedEmail);
   return res.status(200).json({
     authenticated: true,
     token,
