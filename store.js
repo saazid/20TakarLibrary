@@ -323,6 +323,13 @@
     getUsers() {
       return load("library_users");
     },
+    delUser(id) {
+      save("library_users", load("library_users").filter(u => u.id !== id));
+      const cur = this.getCurrentUser();
+      if (cur && cur.id === id) {
+        localStorage.removeItem("library_current_user");
+      }
+    },
     isRegisteredOrder(order, usersList) {
       if (!order) return false;
       if (order.order_type === "registered" || order.user_id) return true;
