@@ -202,6 +202,7 @@
   async function fetchRemoteOverrides() {
     if (remoteOverridesCache) return remoteOverridesCache;
     const mergedCovers = {};
+    const mergedTitles = {};
     const mergedFeatured = {};
     try {
       const [ovRes, cldRes] = await Promise.all([
@@ -210,8 +211,9 @@
       ]);
       if (cldRes && cldRes.ok) {
         const cldData = await cldRes.json().catch(() => null);
-        if (cldData && cldData.ok && cldData.byBookId) {
-          Object.assign(mergedCovers, cldData.byBookId);
+        if (cldData && cldData.ok) {
+          if (cldData.byBookId) Object.assign(mergedCovers, cldData.byBookId);
+          if (cldData.byTitle) Object.assign(mergedTitles, cldData.byTitle);
         }
       }
       if (ovRes && ovRes.ok) {
@@ -221,8 +223,8 @@
           Object.assign(mergedFeatured, ovData.featured || {});
         }
       }
-      if (Object.keys(mergedCovers).length || Object.keys(mergedFeatured).length) {
-        remoteOverridesCache = { covers: mergedCovers, featured: mergedFeatured };
+      if (Object.keys(mergedCovers).length || Object.keys(mergedTitles).length || Object.keys(mergedFeatured).length) {
+        remoteOverridesCache = { covers: mergedCovers, titles: mergedTitles, featured: mergedFeatured };
         return remoteOverridesCache;
       }
     } catch {}
@@ -238,6 +240,7 @@
       ...loadObj("books_cover_overrides"),
       ...((remoteOverridesCache && remoteOverridesCache.covers) || {})
     };
+    const titleOverrides = (remoteOverridesCache && remoteOverridesCache.titles) || {};
     const featOverrides = {
       ...loadObj("books_featured_overrides"),
       ...((remoteOverridesCache && remoteOverridesCache.featured) || {})
@@ -247,7 +250,7 @@
       .filter(b => !deleted.has(b.id))
       .map(b => ({
         ...b,
-        cover: overrides[b.id] || b.cover,
+        cover: overrides[b.id] || titleOverrides[(b.name || "").trim()] || b.cover,
         featured: featOverrides[b.id] !== undefined ? Boolean(featOverrides[b.id]) : Boolean(b.featured)
       }));
   }
