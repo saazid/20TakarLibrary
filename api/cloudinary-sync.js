@@ -50,6 +50,7 @@ module.exports = async function handler(req, res) {
     }
 
     const byBookId = {};
+    const byTitle = {};
     const items = resources.map(r => {
       const pid = String(r.public_id || "");
       const tags = Array.isArray(r.tags) ? r.tags : [];
@@ -63,9 +64,13 @@ module.exports = async function handler(req, res) {
       if (/^(drv-|pop-)\d+$/.test(tail) && r.secure_url) {
         byBookId[tail] = r.secure_url;
       }
+      const disp = String(r.display_name || "").trim();
+      if (disp && r.secure_url) {
+        byTitle[disp] = r.secure_url;
+      }
       return {
         public_id: pid,
-        display_name: r.display_name || tail,
+        display_name: disp || tail,
         asset_folder: r.asset_folder || "",
         tags,
         context: ctxCustom,
@@ -79,6 +84,7 @@ module.exports = async function handler(req, res) {
       cloudName,
       count: items.length,
       byBookId,
+      byTitle,
       items
     });
   } catch (err) {
