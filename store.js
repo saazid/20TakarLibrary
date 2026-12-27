@@ -347,11 +347,20 @@
       );
     },
     registerUser(u) {
+      const name = String(u.name || "").trim();
+      const email = String(u.email || "").trim().toLowerCase();
+      const phone = String(u.phone || "").trim();
+      const password = String(u.password || "");
+      if (!name || name.length < 2) throw new Error("অনুগ্রহ করে সঠিক নাম লিখুন।");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("সঠিক ইমেইল / Gmail ঠিকানা দিন।");
+      if (!/^[+\d][\d\s-]{6,18}$/.test(phone)) throw new Error("সঠিক ফোন নম্বর দিন।");
+      if (password.length < 4) throw new Error("পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।");
+
       const users = load("library_users");
-      if (users.some(x => x.email.toLowerCase() === u.email.toLowerCase())) {
+      if (users.some(x => (x.email || "").toLowerCase() === email)) {
         throw new Error("এই ইমেইল দিয়ে আগেই অ্যাকাউন্ট তৈরি করা হয়েছে।");
       }
-      const user = { ...u, id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), created_at: new Date().toISOString() };
+      const user = { id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), name, email, phone, password, created_at: new Date().toISOString() };
       save("library_users", [user, ...users]);
       localStorage.setItem("library_current_user", JSON.stringify(user));
       return user;
@@ -400,7 +409,15 @@
   }
 
   function esc(s) {
-    return String(s || "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+    return String(s || "").replace(/[&<>"'`\/]/g, c => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+      "`": "&#96;",
+      "/": "&#47;"
+    }[c]));
   }
 
   global.LibraryApp = {
