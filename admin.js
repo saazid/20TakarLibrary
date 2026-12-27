@@ -216,11 +216,18 @@
     for (const id of draftDeletes) {
       await store.delBook(id);
     }
+    const coversPayload = {};
     for (const [id, cov] of Object.entries(draftCovers)) {
       await store.updateBookCover(id, cov.blob, cov.url);
+      coversPayload[id] = cov.url;
     }
+    const featPayload = {};
     for (const [id, feat] of Object.entries(draftFeatured)) {
       await store.toggleFeatured(id, feat);
+      featPayload[id] = feat;
+    }
+    if (Object.keys(coversPayload).length || Object.keys(featPayload).length) {
+      await store.syncOverridesToServer(adminSessionToken, coversPayload, featPayload);
     }
     for (const [id, st] of Object.entries(draftOrderStatuses)) {
       if (!draftOrderDeletes.has(id)) {
