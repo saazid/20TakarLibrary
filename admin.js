@@ -3,13 +3,29 @@
   const adminApp = document.getElementById("admin-app");
   const dlg = document.getElementById("admin-dlg");
 
-  const ADMIN_EMAIL = "admin@gmail.com";
-  const ADMIN_PASS = "admin123";
-  const AUTH_KEY = "20tl_admin_auth";
   const CLOUDINARY_URL = "https://api.cloudinary.com/v1_1/w9zgpjap/image/upload";
   const CLOUDINARY_PRESET = "library_covers";
+  const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+  const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+  // Strictly volatile in-memory session (auto-logs out on every refresh/reload)
+  let isAdminAuthenticated = false;
+  let adminSessionToken = null;
+
+  // Clear any legacy persistent auth keys
+  try {
+    sessionStorage.removeItem("20tl_admin_auth");
+    localStorage.removeItem("20tl_admin_auth");
+  } catch {}
+
+  function validateImageFile(file) {
+    if (!file || !ALLOWED_IMAGE_TYPES.includes(file.type) || file.size > MAX_IMAGE_BYTES) {
+      throw new Error("শুধুমাত্র ৫MB-এর নিচের JPG, PNG বা WEBP ছবি আপলোড করা যাবে।");
+    }
+  }
 
   async function uploadToCloudinary(file) {
+    validateImageFile(file);
     const fd = new FormData();
     fd.append("file", file);
     fd.append("upload_preset", CLOUDINARY_PRESET);
@@ -101,17 +117,12 @@
   }
 
   function isLoggedIn() {
-    return sessionStorage.getItem(AUTH_KEY) === "1" || localStorage.getItem(AUTH_KEY) === "1";
+    return isAdminAuthenticated === true && Boolean(adminSessionToken);
   }
 
-  function setLoggedIn(val) {
-    if (val) {
-      sessionStorage.setItem(AUTH_KEY, "1");
-      localStorage.setItem(AUTH_KEY, "1");
-    } else {
-      sessionStorage.removeItem(AUTH_KEY);
-      localStorage.removeItem(AUTH_KEY);
-    }
+  function setLoggedIn(val, token) {
+    isAdminAuthenticated = Boolean(val);
+    adminSessionToken = val ? (token || "mem") : null;
   }
 
   function renderLogin() {
@@ -124,12 +135,12 @@
             <p style="margin:4px 0 0;color:var(--muted);font-size:0.92rem;">২০ টাকার লাইব্রেরি — কন্ট্রোল প্যানেল</p>
           </div>
           <label>অ্যাডমিন ইমেইল
-            <input id="admin-email" type="email" required placeholder="ইমেইল লিখুন" autocomplete="username">
+            <input id="admin-email" type="email" required placeholder="ইমেইল লিখুন" autocomplete="off">
           </label>
           <label>পাসওয়ার্ড
-            <input id="admin-pass" type="password" required placeholder="পাসওয়ার্ড লিখুন" autocomplete="current-password">
+            <input id="admin-pass" type="password" required placeholder="পাসওয়ার্ড লিখুন" autocomplete="off">
           </label>
-          <button type="submit" class="btn btn-full">লগইন করুন</button>
+          <button type="submit" id="admin-login-submit" class="btn btn-full">লগইন করুন</button>
           <p id="login-err" class="form-msg err"></p>
           <div style="text-align:center;margin-top:16px;">
             <a href="index.html" style="color:var(--p);text-decoration:none;font-weight:600;font-size:0.92rem;">← পাবলিক ওয়েবসাইটে ফিরে যান</a>
@@ -142,11 +153,31 @@
       e.preventDefault();
       const email = document.getElementById("admin-email").value.trim().toLowerCase();
       const pass = document.getElementById("admin-pass").value;
-      if (email === ADMIN_EMAIL && pass === ADMIN_PASS) {
-        setLoggedIn(true);
-        await loadAndRender();
-      } else {
-        document.getElementById("login-err").textContent = "ইমেইল বা পাসওয়ার্ড সঠিক নয়।";
+      const errEl = document.getElementById("login-err");
+      const btn = document.getElementById("admin-login-submit");
+
+      errEl.textContent = "";
+      btn.disabled = true;
+      btn.textContent = "যাচাই হচ্ছে...";
+
+      try {
+        const res = await fetch("/api/admin-login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password: pass })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.authenticated && data.token) {
+          setLoggedIn(true, data.token);
+          await loadAndRender();
+        } else {
+          errEl.textContent = data.error || "ইমেইল বা পাসওয়ার্ড সঠিক নয়।";
+        }
+      } catch {
+        errEl.textContent = "সার্ভারের সাথে সংযোগ করা যায়নি। আবার চেষ্টা করুন।";
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "লগইন করুন";
       }
     });
   }
@@ -310,8 +341,8 @@
               <label>লেখকের নাম (ঐচ্ছিক)
                 <input id="b-author" maxlength="80" placeholder="যেমন: হুমায়ূন আহমেদ">
               </label>
-              <label>প্রচ্ছদের ছবি আপলোড করুন (ফাইল)
-                <input id="b-file" type="file" accept="image/*">
+              <label>প্রচ্ছদের ছবি আপলোড করুন (JPG, PNG, WEBP — সর্বোচ্চ ৫MB)
+                <input id="b-file" type="file" accept="image/jpeg,image/png,image/webp">
               </label>
               <p id="add-upload-status" class="form-msg" style="margin:-6px 0 10px;"></p>
               <label>অথবা ছবির URL দিন (ঐচ্ছিক)
@@ -618,7 +649,7 @@
         uploadStatus.textContent = "✓ ছবি আপলোড সম্পন্ন! (Cloudinary)";
       } catch (err) {
         uploadStatus.className = "form-msg err";
-        uploadStatus.textContent = "আপলোড ব্যর্থ হয়েছে: " + (err.message || "আবার চেষ্টা করুন");
+        uploadStatus.textContent = err.message || "আপলোড ব্যর্থ হয়েছে। আবার চেষ্টা করুন।";
       } finally {
         addDraftBtn.disabled = false;
       }
@@ -753,8 +784,8 @@
             </div>
             <div class="modal-body">
               <p style="margin-top:0;"><strong>বই:</strong> ${esc(b.name)}</p>
-              <label>নতুন প্রচ্ছদের ছবি (ফাইল)
-                <input id="cov-file" type="file" accept="image/*">
+              <label>নতুন প্রচ্ছদের ছবি (JPG, PNG, WEBP — সর্বোচ্চ ৫MB)
+                <input id="cov-file" type="file" accept="image/jpeg,image/png,image/webp">
               </label>
               <p id="cov-upload-status" class="form-msg" style="margin:-6px 0 10px;"></p>
               <label>অথবা ছবির URL দিন
@@ -783,7 +814,7 @@
               covStatus.textContent = "✓ ছবি আপলোড সম্পন্ন! (Cloudinary)";
             } catch (err) {
               covStatus.className = "form-msg err";
-              covStatus.textContent = "আপলোড ব্যর্থ হয়েছে: " + (err.message || "আবার চেষ্টা করুন");
+              covStatus.textContent = err.message || "আপলোড ব্যর্থ হয়েছে। আবার চেষ্টা করুন।";
             } finally {
               covSaveBtn.disabled = false;
             }
