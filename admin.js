@@ -30,6 +30,39 @@
   let draftFeatured = {};
   let draftOrderStatuses = {};
   let lastSavedMsg = "";
+  let activeTab = "orders"; // "orders" | "users" | "books"
+
+  // Persistent filter states across re-renders
+  let orderSearch = "";
+  let orderStatusFilter = "all";
+  let orderTypeFilter = "all";
+  let userSearch = "";
+  let bookSearch = "";
+  let bookCatFilter = "all";
+
+  function normalizeStatus(st) {
+    const s = (st || "pending").toLowerCase();
+    if (s === "done" || s === "delivered") return "delivered";
+    if (s === "verified" || s === "confirmed") return "confirmed";
+    if (s === "cancelled") return "cancelled";
+    return "pending";
+  }
+
+  function statusLabelBn(st) {
+    const s = normalizeStatus(st);
+    if (s === "delivered") return "✅ পাঠানো হয়েছে (Delivered)";
+    if (s === "confirmed") return "✓ নিশ্চিত (Confirmed)";
+    if (s === "cancelled") return "✕ বাতিল (Cancelled)";
+    return "⏳ অপেক্ষমাণ (Pending)";
+  }
+
+  function statusBadgeClass(st) {
+    const s = normalizeStatus(st);
+    if (s === "delivered") return "badge-done";
+    if (s === "confirmed") return "badge-verified";
+    if (s === "cancelled") return "badge-cancelled";
+    return "badge-pending";
+  }
 
   function hasPendingChanges() {
     return (
@@ -157,9 +190,11 @@
     const activeBooksCount = books.filter(b => !b._pendingDelete).length;
     const reqs = getWorkingReqs();
     const users = store.getUsers();
-    const bookTitle = id => esc(books.find(b => b.id === id)?.name || "মুছে ফেলা বই");
+    const findBook = id => books.find(b => b.id === id);
+    const bookTitle = id => esc(findBook(id)?.name || "মুছে ফেলা বই");
     const dirty = hasPendingChanges();
     const pCount = pendingCount();
+    const pendingOrdersCount = reqs.filter(r => normalizeStatus(r.status) === "pending").length;
 
     adminApp.innerHTML = `
       <div class="container" style="padding:28px 16px 56px;">
@@ -187,81 +222,112 @@
 
         <div class="admin-stats">
           <div class="stat-card"><span>মোট বই</span><strong>${activeBooksCount}</strong></div>
-          <div class="stat-card"><span>মোট PDF অর্ডার</span><strong>${reqs.length}</strong></div>
+          <div class="stat-card"><span>মোট PDF অর্ডার (${pendingOrdersCount}টি অপেক্ষমাণ)</span><strong>${reqs.length}</strong></div>
           <div class="stat-card"><span>নিবন্ধিত পাঠক</span><strong>${users.length}</strong></div>
         </div>
 
-        <div class="admin-grid">
-          <!-- Add New Book Form -->
-          <form class="card-box" id="add-book-form">
-            <h3>নতুন বই যোগ করুন</h3>
-            <label>লাইব্রেরি / ক্যাটাগরি ফোল্ডার
-              <select id="b-section" required>
-                ${Object.entries(SECTIONS).map(([k, s]) => `<option value="${k}">${esc(s.name)}</option>`).join("")}
-              </select>
-            </label>
-            <label>বইয়ের নাম *
-              <input id="b-title" required maxlength="120" placeholder="যেমন: হিমু সমগ্র">
-            </label>
-            <label>লেখকের নাম (ঐচ্ছিক)
-              <input id="b-author" maxlength="80" placeholder="যেমন: হুমায়ূন আহমেদ">
-            </label>
-            <label>প্রচ্ছদের ছবি আপলোড করুন (ফাইল)
-              <input id="b-file" type="file" accept="image/*">
-            </label>
-            <p id="add-upload-status" class="form-msg" style="margin:-6px 0 10px;"></p>
-            <label>অথবা ছবির URL দিন (ঐচ্ছিক)
-              <input id="b-url" type="url" placeholder="https://example.com/cover.jpg">
-            </label>
-            <div id="cover-preview-wrap" style="display:none;margin-bottom:12px;">
-              <span style="font-size:0.85rem;color:var(--muted);display:block;margin-bottom:4px;">প্রচ্ছদ প্রিভিউ:</span>
-              <img id="cover-preview" src="" alt="প্রিভিউ" style="width:90px;height:120px;object-fit:cover;border-radius:8px;border:1px solid var(--border);">
-            </div>
-            <label>PDF / Google Drive লিংক (ঐচ্ছিক)
-              <input id="b-pdf" type="url" placeholder="https://drive.google.com/...">
-            </label>
-            <label class="checkbox-row">
-              <input id="b-featured" type="checkbox">
-              <span>হাইলাইটেড / বেস্ট সেলিং (জনপ্রিয় বই সমগ্র-তে দেখান)</span>
-            </label>
-            <button type="submit" id="add-draft-btn" class="btn btn-full">তালিকায় যোগ করুন (খসড়া)</button>
-            <p id="add-book-msg" class="form-msg"></p>
-          </form>
+        <!-- Admin Navigation Tabs -->
+        <div class="admin-tabs" role="tablist">
+          <button type="button" class="pill ${activeTab === "orders" ? "active" : ""}" data-admin-tab="orders">📋 সকল অর্ডার (${reqs.length})</button>
+          <button type="button" class="pill ${activeTab === "users" ? "active" : ""}" data-admin-tab="users">👥 পাঠক প্রোফাইলসমূহ (${users.length})</button>
+          <button type="button" class="pill ${activeTab === "books" ? "active" : ""}" data-admin-tab="books">📚 বই পরিচালনা (${activeBooksCount})</button>
+        </div>
 
-          <!-- Orders & Existing Books -->
-          <div style="display:grid;gap:24px;">
-            <div class="card-box">
-              <h3>সাম্প্রতিক PDF অর্ডার (${reqs.length})</h3>
-              <div style="max-height:300px;overflow-y:auto;">
-                ${reqs.length ? reqs.map(r => `
-                  <div class="admin-list-item" style="flex-wrap:wrap;">
-                    <div style="min-width:0;flex:1 1 200px;">
-                      <strong>${esc(r.name)}</strong> (${esc(r.gmail)})<br>
-                      <small style="color:var(--muted);">বই: ${bookTitle(r.book_id)} • ${esc((r.payment_method || "bKash").toUpperCase())} • TrxID: ${esc(r.trx_id || "-")}</small>
-                    </div>
-                    <select class="admin-status-select" data-status-id="${esc(r.id)}" aria-label="অর্ডার স্ট্যাটাস">
-                      <option value="pending" ${(!r.status || r.status === "pending") ? "selected" : ""}>⏳ Pending (যাচাই চলছে)</option>
-                      <option value="verified" ${r.status === "verified" ? "selected" : ""}>✓ Verified (পেমেন্ট যাচাই সম্পন্ন)</option>
-                      <option value="done" ${r.status === "done" ? "selected" : ""}>✅ PDF Access Sent</option>
-                    </select>
-                  </div>
-                `).join("") : `<p style="color:var(--muted);margin:0;">এখনো কোনো PDF অর্ডার আসেনি।</p>`}
+        <!-- Tab 1: All Orders (Registered + Guest) -->
+        <section id="tab-panel-orders" style="display:${activeTab === "orders" ? "block" : "none"};">
+          <div class="card-box">
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;">
+              <div>
+                <h3 style="margin:0;">সকল PDF অর্ডার (রেজিস্টার্ড ও গেস্ট)</h3>
+                <small style="color:var(--muted);">bKash / Nagad নম্বর: <strong>01603012448</strong> • প্রতিটি বই ২০ টাকা</small>
               </div>
             </div>
+
+            <div class="admin-filter-bar">
+              <input id="order-search-input" type="search" placeholder="🔍 Gmail, নাম, TrxID বা অর্ডার আইডি খুঁজুন..." value="${esc(orderSearch)}">
+              <select id="order-status-filter">
+                <option value="all" ${orderStatusFilter === "all" ? "selected" : ""}>সব স্ট্যাটাস</option>
+                <option value="pending" ${orderStatusFilter === "pending" ? "selected" : ""}>⏳ অপেক্ষমাণ (Pending)</option>
+                <option value="confirmed" ${orderStatusFilter === "confirmed" ? "selected" : ""}>✓ নিশ্চিত (Confirmed)</option>
+                <option value="delivered" ${orderStatusFilter === "delivered" ? "selected" : ""}>✅ পাঠানো হয়েছে (Delivered)</option>
+                <option value="cancelled" ${orderStatusFilter === "cancelled" ? "selected" : ""}>✕ বাতিল (Cancelled)</option>
+              </select>
+              <select id="order-type-filter">
+                <option value="all" ${orderTypeFilter === "all" ? "selected" : ""}>সব ধরন (ইউজার + গেস্ট)</option>
+                <option value="registered" ${orderTypeFilter === "registered" ? "selected" : ""}>রেজিস্টার্ড ইউজার</option>
+                <option value="guest" ${orderTypeFilter === "guest" ? "selected" : ""}>গেস্ট অর্ডার</option>
+              </select>
+            </div>
+
+            <div id="admin-orders-list" class="admin-orders-grid"></div>
+          </div>
+        </section>
+
+        <!-- Tab 2: Registered User Profiles -->
+        <section id="tab-panel-users" style="display:${activeTab === "users" ? "block" : "none"};">
+          <div class="card-box">
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;">
+              <div>
+                <h3 style="margin:0;">নিবন্ধিত পাঠক প্রোফাইলসমূহ (${users.length})</h3>
+                <small style="color:var(--muted);">যেকোনো পাঠকের নামের ওপর ক্লিক করে তাঁর সব অর্ডার দেখুন।</small>
+              </div>
+              <input id="user-search-input" type="search" placeholder="🔍 নাম, Gmail বা ফোন নম্বর খুঁজুন..." value="${esc(userSearch)}" style="max-width:300px;margin:0;">
+            </div>
+            <div id="admin-users-list"></div>
+          </div>
+        </section>
+
+        <!-- Tab 3: Book Management -->
+        <section id="tab-panel-books" style="display:${activeTab === "books" ? "block" : "none"};">
+          <div class="admin-grid">
+            <form class="card-box" id="add-book-form">
+              <h3>নতুন বই যোগ করুন</h3>
+              <label>লাইব্রেরি / ক্যাটাগরি ফোল্ডার
+                <select id="b-section" required>
+                  ${Object.entries(SECTIONS).map(([k, s]) => `<option value="${k}">${esc(s.name)}</option>`).join("")}
+                </select>
+              </label>
+              <label>বইয়ের নাম *
+                <input id="b-title" required maxlength="120" placeholder="যেমন: হিমু সমগ্র">
+              </label>
+              <label>লেখকের নাম (ঐচ্ছিক)
+                <input id="b-author" maxlength="80" placeholder="যেমন: হুমায়ূন আহমেদ">
+              </label>
+              <label>প্রচ্ছদের ছবি আপলোড করুন (ফাইল)
+                <input id="b-file" type="file" accept="image/*">
+              </label>
+              <p id="add-upload-status" class="form-msg" style="margin:-6px 0 10px;"></p>
+              <label>অথবা ছবির URL দিন (ঐচ্ছিক)
+                <input id="b-url" type="url" placeholder="https://example.com/cover.jpg">
+              </label>
+              <div id="cover-preview-wrap" style="display:none;margin-bottom:12px;">
+                <span style="font-size:0.85rem;color:var(--muted);display:block;margin-bottom:4px;">প্রচ্ছদ প্রিভিউ:</span>
+                <img id="cover-preview" src="" alt="প্রিভিউ" style="width:90px;height:120px;object-fit:cover;border-radius:8px;border:1px solid var(--border);">
+              </div>
+              <label>PDF / Google Drive লিংক (ঐচ্ছিক)
+                <input id="b-pdf" type="url" placeholder="https://drive.google.com/...">
+              </label>
+              <label class="checkbox-row">
+                <input id="b-featured" type="checkbox">
+                <span>হাইলাইটেড / বেস্ট সেলিং (জনপ্রিয় বই সমগ্র-তে দেখান)</span>
+              </label>
+              <button type="submit" id="add-draft-btn" class="btn btn-full">তালিকায় যোগ করুন (খসড়া)</button>
+              <p id="add-book-msg" class="form-msg"></p>
+            </form>
 
             <div class="card-box">
               <h3>বিদ্যমান সব বই (${activeBooksCount})</h3>
               <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
-                <input id="admin-book-search" type="search" placeholder="🔍 বই বা লেখক খুঁজুন..." style="flex:1 1 180px;margin:0;">
+                <input id="admin-book-search" type="search" placeholder="🔍 বই বা লেখক খুঁজুন..." value="${esc(bookSearch)}" style="flex:1 1 180px;margin:0;">
                 <select id="admin-book-cat" style="width:auto;min-width:160px;margin:0;">
-                  <option value="all">সব ক্যাটাগরি</option>
-                  ${Object.entries(SECTIONS).map(([k, s]) => `<option value="${k}">${esc(s.name)}</option>`).join("")}
+                  <option value="all" ${bookCatFilter === "all" ? "selected" : ""}>সব ক্যাটাগরি</option>
+                  ${Object.entries(SECTIONS).map(([k, s]) => `<option value="${k}" ${bookCatFilter === k ? "selected" : ""}>${esc(s.name)}</option>`).join("")}
                 </select>
               </div>
-              <div id="admin-books-list" style="max-height:420px;overflow-y:auto;"></div>
+              <div id="admin-books-list" style="max-height:460px;overflow-y:auto;"></div>
             </div>
           </div>
-        </div>
+        </section>
 
         <div class="card-box" style="margin-top:24px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
           <span>${dirty ? `মোট ${pCount}টি পরিবর্তন সেভ করার জন্য অপেক্ষমাণ।` : "সব পরিবর্তন সংরক্ষিত।"}</span>
@@ -273,6 +339,7 @@
       </div>
     `;
 
+    // Logout & Save/Discard
     document.getElementById("admin-logout-btn").addEventListener("click", () => {
       resetDraftState();
       setLoggedIn(false);
@@ -298,6 +365,186 @@
     bindDiscard("discard-btn-top");
     bindDiscard("discard-btn-bottom");
 
+    // Tab switching
+    adminApp.querySelectorAll("[data-admin-tab]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        activeTab = btn.dataset.adminTab;
+        renderDashboard();
+      });
+    });
+
+    // === Orders Tab Rendering ===
+    function renderOrdersList() {
+      const listEl = document.getElementById("admin-orders-list");
+      const q = orderSearch.trim().toLowerCase();
+      const filtered = reqs.filter(r => {
+        const isReg = store.isRegisteredOrder(r, users);
+        const normSt = normalizeStatus(r.status);
+        const matchStatus = orderStatusFilter === "all" || normSt === orderStatusFilter;
+        const matchType = orderTypeFilter === "all" || (orderTypeFilter === "registered" ? isReg : !isReg);
+        const matchQ =
+          !q ||
+          (r.name || "").toLowerCase().includes(q) ||
+          (r.gmail || "").toLowerCase().includes(q) ||
+          (r.trx_id || "").toLowerCase().includes(q) ||
+          (r.id || "").toLowerCase().includes(q);
+        return matchStatus && matchType && matchQ;
+      });
+
+      if (!filtered.length) {
+        listEl.innerHTML = `<p style="color:var(--muted);margin:12px 0;">কোনো অর্ডার পাওয়া যায়নি।</p>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(r => {
+        const isReg = store.isRegisteredOrder(r, users);
+        const normSt = normalizeStatus(r.status);
+        const method = (r.payment_method || "bkash").toLowerCase() === "nagad" ? "Nagad" : "bKash";
+        const dateStr = r.created_at ? new Date(r.created_at).toLocaleString("bn-BD") : "";
+        const shortId = (r.id || "").slice(0, 8).toUpperCase();
+        const isModified = draftOrderStatuses[r.id] !== undefined;
+
+        return `
+          <article class="order-admin-card" style="${isModified ? 'border-color:var(--p);background:#faf7ff;' : ''}">
+            <div class="order-admin-head">
+              <div>
+                <span class="order-id-tag">#${esc(shortId)}</span>
+                <span class="${isReg ? 'badge-registered' : 'badge-guest'}">${isReg ? "রেজিস্টার্ড ইউজার" : "গেস্ট অর্ডার"}</span>
+                ${isModified ? `<span class="badge-pending" style="font-size:0.72rem;">অসংরক্ষিত</span>` : ""}
+              </div>
+              <small style="color:var(--muted);">${esc(dateStr)}</small>
+            </div>
+
+            <div class="order-admin-body">
+              <div><strong>গ্রাহক:</strong> ${esc(r.name)}</div>
+              <div><strong>Gmail:</strong> ${esc(r.gmail)}</div>
+              <div><strong>বই:</strong> ${bookTitle(r.book_id)} (<strong>২০ টাকা</strong>)</div>
+              <div><strong>পেমেন্ট:</strong> ${esc(method)} → 01603012448 • <strong>TrxID:</strong> <code>${esc(r.trx_id || "N/A")}</code></div>
+            </div>
+
+            <div class="order-admin-footer">
+              <span class="${statusBadgeClass(normSt)}">${statusLabelBn(normSt)}</span>
+              <select class="admin-status-select" data-status-id="${esc(r.id)}" aria-label="অর্ডার স্ট্যাটাস">
+                <option value="pending" ${normSt === "pending" ? "selected" : ""}>⏳ Pending (অপেক্ষমাণ)</option>
+                <option value="confirmed" ${normSt === "confirmed" ? "selected" : ""}>✓ Confirmed (নিশ্চিত)</option>
+                <option value="delivered" ${normSt === "delivered" ? "selected" : ""}>✅ Delivered (পাঠানো হয়েছে)</option>
+                <option value="cancelled" ${normSt === "cancelled" ? "selected" : ""}>✕ Cancelled (বাতিল)</option>
+              </select>
+            </div>
+          </article>
+        `;
+      }).join("");
+
+      listEl.querySelectorAll("[data-status-id]").forEach(sel => {
+        sel.addEventListener("change", () => {
+          draftOrderStatuses[sel.dataset.statusId] = sel.value;
+          lastSavedMsg = "";
+          renderDashboard();
+        });
+      });
+    }
+
+    document.getElementById("order-search-input").addEventListener("input", e => {
+      orderSearch = e.target.value;
+      renderOrdersList();
+    });
+    document.getElementById("order-status-filter").addEventListener("change", e => {
+      orderStatusFilter = e.target.value;
+      renderOrdersList();
+    });
+    document.getElementById("order-type-filter").addEventListener("change", e => {
+      orderTypeFilter = e.target.value;
+      renderOrdersList();
+    });
+    renderOrdersList();
+
+    // === Users Tab Rendering ===
+    function renderUsersList() {
+      const listEl = document.getElementById("admin-users-list");
+      const q = userSearch.trim().toLowerCase();
+      const filtered = users.filter(u =>
+        !q ||
+        (u.name || "").toLowerCase().includes(q) ||
+        (u.email || "").toLowerCase().includes(q) ||
+        (u.phone || "").toLowerCase().includes(q)
+      );
+
+      if (!filtered.length) {
+        listEl.innerHTML = `<p style="color:var(--muted);margin:12px 0;">কোনো নিবন্ধিত পাঠক পাওয়া যায়নি।</p>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(u => {
+        const uOrders = store.getUserOrders(u, reqs);
+        const createdStr = u.created_at ? new Date(u.created_at).toLocaleDateString("bn-BD") : "-";
+        return `
+          <div class="admin-list-item user-profile-row" data-user-id="${esc(u.id)}" style="cursor:pointer;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1 1 220px;">
+              <div class="user-avatar" style="width:40px;height:40px;font-size:1.1rem;">${esc((u.name || "U").charAt(0))}</div>
+              <div style="min-width:0;">
+                <strong>${esc(u.name)}</strong><br>
+                <small style="color:var(--muted);word-break:break-word;">📧 ${esc(u.email)} • 📱 ${esc(u.phone || "নেই")} • যোগদান: ${esc(createdStr)}</small>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+              <span class="badge-done">মোট অর্ডার: ${uOrders.length}টি</span>
+              <button type="button" class="btn btn-sm btn-yellow">বিস্তারিত →</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      listEl.querySelectorAll("[data-user-id]").forEach(row => {
+        row.addEventListener("click", () => {
+          const u = users.find(x => x.id === row.dataset.userId);
+          if (!u) return;
+          const uOrders = store.getUserOrders(u, reqs);
+          const createdStr = u.created_at ? new Date(u.created_at).toLocaleString("bn-BD") : "-";
+          dlg.innerHTML = `
+            <div class="modal-head">
+              <h2>পাঠক প্রোফাইল: ${esc(u.name)}</h2>
+              <button type="button" class="modal-close" id="u-dlg-close">✕</button>
+            </div>
+            <div class="modal-body">
+              <div style="background:#f5f1fd;padding:12px;border-radius:10px;margin-bottom:14px;font-size:0.92rem;">
+                <div><strong>নাম:</strong> ${esc(u.name)}</div>
+                <div><strong>Gmail:</strong> ${esc(u.email)}</div>
+                <div><strong>ফোন:</strong> ${esc(u.phone || "দেওয়া হয়নি")}</div>
+                <div><strong>অ্যাকাউন্ট তৈরির তারিখ:</strong> ${esc(createdStr)}</div>
+                <div><strong>মোট অর্ডার:</strong> ${uOrders.length}টি</div>
+              </div>
+              <h3 style="margin:0 0 10px;font-size:1.05rem;color:var(--n);">এই অ্যাকাউন্টের অর্ডার সমূহ</h3>
+              ${uOrders.length ? uOrders.map(o => {
+                const b = findBook(o.book_id);
+                const catName = b ? (SECTIONS[b.section]?.name || b.section) : "লাইব্রেরি";
+                const method = (o.payment_method || "bkash").toLowerCase() === "nagad" ? "Nagad" : "bKash";
+                const oDate = o.created_at ? new Date(o.created_at).toLocaleString("bn-BD") : "";
+                return `
+                  <div class="admin-list-item" style="flex-direction:column;align-items:stretch;gap:4px;">
+                    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                      <strong>${esc(b ? b.name : "মুছে ফেলা বই")}</strong>
+                      <span class="${statusBadgeClass(o.status)}">${statusLabelBn(o.status)}</span>
+                    </div>
+                    <small style="color:var(--muted);">ক্যাটাগরি: ${esc(catName)} • মূল্য: ২০ টাকা</small>
+                    <small style="color:var(--muted);">পেমেন্ট: ${esc(method)} • TrxID: <code>${esc(o.trx_id || "N/A")}</code> • ${esc(oDate)}</small>
+                  </div>
+                `;
+              }).join("") : `<p style="color:var(--muted);margin:0;">এই অ্যাকাউন্ট থেকে এখনো কোনো অর্ডার করা হয়নি।</p>`}
+            </div>
+          `;
+          document.getElementById("u-dlg-close").addEventListener("click", () => dlg.close());
+          dlg.showModal();
+        });
+      });
+    }
+
+    document.getElementById("user-search-input").addEventListener("input", e => {
+      userSearch = e.target.value;
+      renderUsersList();
+    });
+    renderUsersList();
+
+    // === Books Tab Logic ===
     const fileInput = document.getElementById("b-file");
     const urlInput = document.getElementById("b-url");
     const previewWrap = document.getElementById("cover-preview-wrap");
@@ -372,22 +619,14 @@
       }
     });
 
-    adminApp.querySelectorAll("[data-status-id]").forEach(sel => {
-      sel.addEventListener("change", () => {
-        draftOrderStatuses[sel.dataset.statusId] = sel.value;
-        lastSavedMsg = "";
-        renderDashboard();
-      });
-    });
-
     function getThumb(b) {
       return b.cover || makeCoverSvg(b.name, b.author || "২০ টাকার লাইব্রেরি", "#5b1fb5", "#17175c");
     }
 
     function renderAdminBooksList() {
       const listEl = document.getElementById("admin-books-list");
-      const q = (document.getElementById("admin-book-search")?.value || "").trim().toLowerCase();
-      const cat = document.getElementById("admin-book-cat")?.value || "all";
+      const q = bookSearch.trim().toLowerCase();
+      const cat = bookCatFilter;
       const filtered = books.filter(b => {
         const matchCat = cat === "all" || b.section === cat;
         const matchQ = !q || (b.name || "").toLowerCase().includes(q) || (b.author || "").toLowerCase().includes(q);
@@ -540,8 +779,14 @@
       });
     }
 
-    document.getElementById("admin-book-search").addEventListener("input", renderAdminBooksList);
-    document.getElementById("admin-book-cat").addEventListener("change", renderAdminBooksList);
+    document.getElementById("admin-book-search").addEventListener("input", e => {
+      bookSearch = e.target.value;
+      renderAdminBooksList();
+    });
+    document.getElementById("admin-book-cat").addEventListener("change", e => {
+      bookCatFilter = e.target.value;
+      renderAdminBooksList();
+    });
     renderAdminBooksList();
   }
 
