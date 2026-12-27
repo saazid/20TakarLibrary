@@ -29,6 +29,7 @@
   let draftCovers = {};
   let draftFeatured = {};
   let draftOrderStatuses = {};
+  let draftOrderDeletes = new Set();
   let lastSavedMsg = "";
   let activeTab = "orders"; // "orders" | "users" | "books"
 
@@ -70,7 +71,8 @@
       draftDeletes.size > 0 ||
       Object.keys(draftCovers).length > 0 ||
       Object.keys(draftFeatured).length > 0 ||
-      Object.keys(draftOrderStatuses).length > 0
+      Object.keys(draftOrderStatuses).length > 0 ||
+      draftOrderDeletes.size > 0
     );
   }
 
@@ -80,7 +82,8 @@
       draftDeletes.size +
       Object.keys(draftCovers).length +
       Object.keys(draftFeatured).length +
-      Object.keys(draftOrderStatuses).length
+      Object.keys(draftOrderStatuses).length +
+      draftOrderDeletes.size
     );
   }
 
@@ -90,6 +93,7 @@
     draftCovers = {};
     draftFeatured = {};
     draftOrderStatuses = {};
+    draftOrderDeletes = new Set();
   }
 
   function isLoggedIn() {
@@ -155,7 +159,8 @@
   function getWorkingReqs() {
     return baseReqs.map(r => ({
       ...r,
-      status: draftOrderStatuses[r.id] !== undefined ? draftOrderStatuses[r.id] : r.status
+      status: draftOrderStatuses[r.id] !== undefined ? draftOrderStatuses[r.id] : r.status,
+      _pendingDelete: draftOrderDeletes.has(r.id)
     }));
   }
 
@@ -173,7 +178,12 @@
       await store.toggleFeatured(id, feat);
     }
     for (const [id, st] of Object.entries(draftOrderStatuses)) {
-      await store.updateReqStatus(id, st);
+      if (!draftOrderDeletes.has(id)) {
+        await store.updateReqStatus(id, st);
+      }
+    }
+    for (const id of draftOrderDeletes) {
+      await store.delReq(id);
     }
     resetDraftState();
     lastSavedMsg = "✓ সফলভাবে সেভ হয়েছে! লাইভ ওয়েবসাইটে সব পরিবর্তন যুক্ত হয়েছে।";
@@ -403,19 +413,20 @@
         const dateStr = r.created_at ? new Date(r.created_at).toLocaleString("bn-BD") : "";
         const shortId = (r.id || "").slice(0, 8).toUpperCase();
         const isModified = draftOrderStatuses[r.id] !== undefined;
+        const isDel = r._pendingDelete;
 
         return `
-          <article class="order-admin-card" style="${isModified ? 'border-color:var(--p);background:#faf7ff;' : ''}">
+          <article class="order-admin-card" style="${isDel ? 'opacity:0.55;background:#fef3f2;border-color:#ef4444;' : isModified ? 'border-color:var(--p);background:#faf7ff;' : ''}">
             <div class="order-admin-head">
               <div>
                 <span class="order-id-tag">#${esc(shortId)}</span>
                 <span class="${isReg ? 'badge-registered' : 'badge-guest'}">${isReg ? "রেজিস্টার্ড ইউজার" : "গেস্ট অর্ডার"}</span>
-                ${isModified ? `<span class="badge-pending" style="font-size:0.72rem;">অসংরক্ষিত</span>` : ""}
+                ${isDel ? `<span class="badge-cancelled" style="font-size:0.72rem;">মুছে ফেলা হবে</span>` : isModified ? `<span class="badge-pending" style="font-size:0.72rem;">অসংরক্ষিত</span>` : ""}
               </div>
               <small style="color:var(--muted);">${esc(dateStr)}</small>
             </div>
 
-            <div class="order-admin-body">
+            <div class="order-admin-body" style="${isDel ? 'text-decoration:line-through;' : ''}">
               <div><strong>গ্রাহক:</strong> ${esc(r.name)}</div>
               <div><strong>Gmail:</strong> ${esc(r.gmail)}</div>
               <div><strong>বই:</strong> ${bookTitle(r.book_id)} (<strong>২০ টাকা</strong>)</div>
@@ -424,20 +435,40 @@
 
             <div class="order-admin-footer">
               <span class="${statusBadgeClass(normSt)}">${statusLabelBn(normSt)}</span>
-              <select class="admin-status-select" data-status-id="${esc(r.id)}" aria-label="অর্ডার স্ট্যাটাস">
-                <option value="pending" ${normSt === "pending" ? "selected" : ""}>⏳ Pending (অপেক্ষমাণ)</option>
-                <option value="confirmed" ${normSt === "confirmed" ? "selected" : ""}>✓ Confirmed (নিশ্চিত)</option>
-                <option value="delivered" ${normSt === "delivered" ? "selected" : ""}>✅ Delivered (পাঠানো হয়েছে)</option>
-                <option value="cancelled" ${normSt === "cancelled" ? "selected" : ""}>✕ Cancelled (বাতিল)</option>
-              </select>
+              ${isDel ? `
+                <button type="button" class="btn btn-sm btn-yellow" data-order-undo-id="${esc(r.id)}">↩ বাতিল / Undo</button>
+              ` : `
+                <div class="order-action-btns">
+                  <button type="button" class="btn-act btn-act-confirm" data-set-status="confirmed" data-order-id="${esc(r.id)}">✓ নিশ্চিত</button>
+                  <button type="button" class="btn-act btn-act-deliver" data-set-status="delivered" data-order-id="${esc(r.id)}">✅ পাঠানো হয়েছে</button>
+                  <button type="button" class="btn-act btn-act-cancel" data-set-status="cancelled" data-order-id="${esc(r.id)}">⚠ বাতিল</button>
+                  <button type="button" class="btn-act btn-act-delete" data-order-del-id="${esc(r.id)}">🗑 মুছুন</button>
+                </div>
+              `}
             </div>
           </article>
         `;
       }).join("");
 
-      listEl.querySelectorAll("[data-status-id]").forEach(sel => {
-        sel.addEventListener("change", () => {
-          draftOrderStatuses[sel.dataset.statusId] = sel.value;
+      listEl.querySelectorAll("[data-set-status]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          draftOrderStatuses[btn.dataset.orderId] = btn.dataset.setStatus;
+          lastSavedMsg = "";
+          renderDashboard();
+        });
+      });
+
+      listEl.querySelectorAll("[data-order-del-id]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          draftOrderDeletes.add(btn.dataset.orderDelId);
+          lastSavedMsg = "";
+          renderDashboard();
+        });
+      });
+
+      listEl.querySelectorAll("[data-order-undo-id]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          draftOrderDeletes.delete(btn.dataset.orderUndoId);
           lastSavedMsg = "";
           renderDashboard();
         });
