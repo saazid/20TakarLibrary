@@ -25,18 +25,26 @@
     }
   }
 
-  async function uploadToCloudinary(file) {
+  async function uploadToCloudinary(file, bookId) {
     validateImageFile(file);
     const fd = new FormData();
     fd.append("file", file);
     fd.append("upload_preset", CLOUDINARY_PRESET);
     fd.append("folder", "20takar-library");
+    if (bookId) {
+      fd.append("tags", bookId);
+      fd.append("context", "book_id=" + bookId);
+    }
     const res = await fetch(CLOUDINARY_URL, { method: "POST", body: fd });
     const data = await res.json();
     if (!res.ok || !data.secure_url) {
       const msg = (data.error && data.error.message) || "ছবি আপলোড করা যায়নি।";
       if (/whitelisted for unsigned uploads/i.test(msg)) {
         throw new Error("Cloudinary-তে 'library_covers' প্রিসেটটি Unsigned হিসেবে সেট করা নেই। Cloudinary Settings → Upload → Upload presets থেকে Signing Mode = Unsigned করে দিন।");
+      }
+      // Retry without tags/context if unsigned preset restricts those parameters
+      if (bookId && /tags|context|not allowed/i.test(msg)) {
+        return uploadToCloudinary(file, "");
       }
       throw new Error(msg);
     }
@@ -861,7 +869,7 @@
             covStatus.textContent = "⏳ ছবি আপলোড হচ্ছে...";
             covSaveBtn.disabled = true;
             try {
-              const secureUrl = await uploadToCloudinary(f);
+              const secureUrl = await uploadToCloudinary(f, b.id);
               newUrl = secureUrl;
               covUrlInput.value = secureUrl;
               document.getElementById("cov-prev").src = secureUrl;
