@@ -1481,18 +1481,105 @@ dialog::backdrop {
   align-items: end;
 }
 
+.auth-modal-head {
+  background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+}
+
+.auth-modal-body {
+  padding: 20px;
+  background: #ffffff;
+}
+
 .auth-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 16px;
+  gap: 6px;
+  padding: 5px;
+  background: #f3effb;
+  border-radius: 12px;
+  margin-bottom: 18px;
 }
 
-.auth-tabs .pill {
+.auth-tab {
   flex: 1 1 auto;
-  text-align: center;
-  padding: 7px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
   font-size: 0.86rem;
+  font-weight: 600;
+  padding: 8px 10px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s, box-shadow 0.2s;
+}
+
+.auth-tab.active {
+  background: linear-gradient(135deg, #4f46e5, #7c3aed);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.28);
+}
+
+.auth-sub {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.auth-form input:focus {
+  border-color: #4f46e5;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.16);
+}
+
+.order-action-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.btn-act {
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 12px;
+  min-height: 34px;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #fff;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: transform 0.15s, opacity 0.15s, box-shadow 0.15s;
+}
+
+.btn-act:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.14);
+}
+
+.btn-act-confirm {
+  background: #10b981;
+}
+
+.btn-act-deliver {
+  background: #4f46e5;
+}
+
+.btn-act-cancel {
+  background: #f59e0b;
+  color: #1f1f4b;
+}
+
+.btn-act-delete {
+  background: #ef4444;
+}
+
+.empty-orders-box {
+  border: 1.5px dashed var(--border);
+  border-radius: 16px;
+  background: #faf8ff;
+  padding: 28px 20px;
 }
 
 @media (min-width: 960px) {
