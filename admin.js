@@ -5,8 +5,8 @@
 
   const CLOUDINARY_URL = "https://api.cloudinary.com/v1_1/w9zgpjap/image/upload";
   const CLOUDINARY_PRESET = "library_covers";
-  const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
-  const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+  const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+  const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
   // Strictly volatile in-memory session (auto-logs out on every refresh/reload)
   let isAdminAuthenticated = false;
@@ -19,8 +19,9 @@
   } catch {}
 
   function validateImageFile(file) {
-    if (!file || !ALLOWED_IMAGE_TYPES.includes(file.type) || file.size > MAX_IMAGE_BYTES) {
-      throw new Error("শুধুমাত্র ৫MB-এর নিচের JPG, PNG বা WEBP ছবি আপলোড করা যাবে।");
+    const isImg = file && (ALLOWED_IMAGE_TYPES.includes(file.type) || String(file.type || "").startsWith("image/"));
+    if (!isImg || file.size > MAX_IMAGE_BYTES) {
+      throw new Error("শুধুমাত্র ১০MB-এর নিচের ছবি (JPG, PNG, WEBP, GIF) আপলোড করা যাবে।");
     }
   }
 
@@ -29,10 +30,15 @@
     const fd = new FormData();
     fd.append("file", file);
     fd.append("upload_preset", CLOUDINARY_PRESET);
+    fd.append("folder", "20takar-library");
     const res = await fetch(CLOUDINARY_URL, { method: "POST", body: fd });
     const data = await res.json();
     if (!res.ok || !data.secure_url) {
-      throw new Error((data.error && data.error.message) || "ছবি আপলোড করা যায়নি।");
+      const msg = (data.error && data.error.message) || "ছবি আপলোড করা যায়নি।";
+      if (/whitelisted for unsigned uploads/i.test(msg)) {
+        throw new Error("Cloudinary-তে 'library_covers' প্রিসেটটি Unsigned হিসেবে সেট করা নেই। Cloudinary Settings → Upload → Upload presets থেকে Signing Mode = Unsigned করে দিন।");
+      }
+      throw new Error(msg);
     }
     return data.secure_url;
   }
@@ -48,7 +54,8 @@
   let draftOrderDeletes = new Set();
   let draftUserDeletes = new Set();
   let lastSavedMsg = "";
-  let activeTab = "orders"; // "orders" | "users" | "books"
+  let loginNoticeMsg = "";
+  let activeTab = "orders"; // "orders" | "users" | "books" | "security"
 
   // Persistent filter states across re-renders
   let orderSearch = "";
@@ -141,7 +148,7 @@
             <input id="admin-pass" type="password" required placeholder="পাসওয়ার্ড লিখুন" autocomplete="off">
           </label>
           <button type="submit" id="admin-login-submit" class="btn btn-full">লগইন করুন</button>
-          <p id="login-err" class="form-msg err"></p>
+          <p id="login-err" class="form-msg ${loginNoticeMsg ? 'ok' : 'err'}">${esc(loginNoticeMsg)}</p>
           <div style="text-align:center;margin-top:16px;">
             <a href="index.html" style="color:var(--p);text-decoration:none;font-weight:600;font-size:0.92rem;">← পাবলিক ওয়েবসাইটে ফিরে যান</a>
           </div>
@@ -168,12 +175,15 @@
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.authenticated && data.token) {
+          loginNoticeMsg = "";
           setLoggedIn(true, data.token);
           await loadAndRender();
         } else {
+          errEl.className = "form-msg err";
           errEl.textContent = data.error || "ইমেইল বা পাসওয়ার্ড সঠিক নয়।";
         }
       } catch {
+        errEl.className = "form-msg err";
         errEl.textContent = "সার্ভারের সাথে সংযোগ করা যায়নি। আবার চেষ্টা করুন।";
       } finally {
         btn.disabled = false;
@@ -279,6 +289,7 @@
           <button type="button" class="admin-tab ${activeTab === "orders" ? "active" : ""}" data-admin-tab="orders">📋 সকল অর্ডার (${reqs.length})</button>
           <button type="button" class="admin-tab ${activeTab === "users" ? "active" : ""}" data-admin-tab="users">👥 পাঠক প্রোফাইলসমূহ (${users.length})</button>
           <button type="button" class="admin-tab ${activeTab === "books" ? "active" : ""}" data-admin-tab="books">📚 বই পরিচালনা (${activeBooksCount})</button>
+          <button type="button" class="admin-tab ${activeTab === "security" ? "active" : ""}" data-admin-tab="security">🔐 সিকিউরিটি ও পাসওয়ার্ড</button>
         </div>
 
         <!-- Tab 1: All Orders (Registered + Guest) -->
@@ -341,8 +352,8 @@
               <label>লেখকের নাম (ঐচ্ছিক)
                 <input id="b-author" maxlength="80" placeholder="যেমন: হুমায়ূন আহমেদ">
               </label>
-              <label>প্রচ্ছদের ছবি আপলোড করুন (JPG, PNG, WEBP — সর্বোচ্চ ৫MB)
-                <input id="b-file" type="file" accept="image/jpeg,image/png,image/webp">
+              <label>প্রচ্ছদের ছবি আপলোড করুন (JPG, PNG, WEBP, GIF — সর্বোচ্চ ১০MB)
+                <input id="b-file" type="file" accept="image/*">
               </label>
               <p id="add-upload-status" class="form-msg" style="margin:-6px 0 10px;"></p>
               <label>অথবা ছবির URL দিন (ঐচ্ছিক)
@@ -369,11 +380,46 @@
                 <input id="admin-book-search" type="search" placeholder="🔍 বই বা লেখক খুঁজুন..." value="${esc(bookSearch)}" style="flex:1 1 180px;margin:0;">
                 <select id="admin-book-cat" style="width:auto;min-width:160px;margin:0;">
                   <option value="all" ${bookCatFilter === "all" ? "selected" : ""}>সব ক্যাটাগরি</option>
+                  <option value="featured" ${bookCatFilter === "featured" ? "selected" : ""}>★ হাইলাইটেড</option>
                   ${Object.entries(SECTIONS).map(([k, s]) => `<option value="${k}" ${bookCatFilter === k ? "selected" : ""}>${esc(s.name)}</option>`).join("")}
                 </select>
               </div>
               <div id="admin-books-list" style="max-height:460px;overflow-y:auto;"></div>
             </div>
+          </div>
+        </section>
+
+        <!-- Tab 4: Security & Password -->
+        <section id="tab-panel-security" style="display:${activeTab === "security" ? "block" : "none"};">
+          <div class="card-box" style="max-width:520px;margin:0 auto;">
+            <h3>🔐 সিকিউরিটি ও পাসওয়ার্ড পরিবর্তন</h3>
+            <p style="margin:0 0 16px;color:var(--muted);font-size:0.92rem;">নিরাপত্তার স্বার্থে পাসওয়ার্ড সার্ভারে এনক্রিপ্ট (Salted Hash) করে সংরক্ষণ করা হয়।</p>
+            <form id="change-pass-form">
+              <label>বর্তমান পাসওয়ার্ড (Current Password)
+                <div class="pw-wrap">
+                  <input id="sec-current-pw" type="password" required placeholder="বর্তমান পাসওয়ার্ড লিখুন" autocomplete="off">
+                  <button type="button" class="pw-eye" data-toggle-pw="sec-current-pw" aria-label="দেখুন/লুকান">👁</button>
+                </div>
+              </label>
+              <label>নতুন পাসওয়ার্ড (New Password — কমপক্ষে ৮ অক্ষর)
+                <div class="pw-wrap">
+                  <input id="sec-new-pw" type="password" required minlength="8" placeholder="কমপক্ষে ৮ অক্ষরের নতুন পাসওয়ার্ড" autocomplete="new-password">
+                  <button type="button" class="pw-eye" data-toggle-pw="sec-new-pw" aria-label="দেখুন/লুকান">👁</button>
+                </div>
+              </label>
+              <div class="pw-strength-bar">
+                <div id="pw-strength-fill" class="pw-strength-fill"></div>
+              </div>
+              <div id="pw-strength-label" class="pw-strength-label">পাসওয়ার্ডের শক্তি: —</div>
+              <label style="margin-top:12px;">নতুন পাসওয়ার্ড নিশ্চিত করুন (Confirm New Password)
+                <div class="pw-wrap">
+                  <input id="sec-confirm-pw" type="password" required minlength="8" placeholder="নতুন পাসওয়ার্ড পুনরায় লিখুন" autocomplete="new-password">
+                  <button type="button" class="pw-eye" data-toggle-pw="sec-confirm-pw" aria-label="দেখুন/লুকান">👁</button>
+                </div>
+              </label>
+              <button type="submit" id="sec-submit-btn" class="btn btn-full">পাসওয়ার্ড পরিবর্তন করুন</button>
+              <p id="sec-msg" class="form-msg"></p>
+            </form>
           </div>
         </section>
 
@@ -708,7 +754,9 @@
       const q = bookSearch.trim().toLowerCase();
       const cat = bookCatFilter;
       const filtered = books.filter(b => {
-        const matchCat = cat === "all" || b.section === cat;
+        const matchCat =
+          cat === "all" ||
+          (cat === "featured" ? Boolean(b.featured) : b.section === cat);
         const matchQ = !q || (b.name || "").toLowerCase().includes(q) || (b.author || "").toLowerCase().includes(q);
         return matchCat && matchQ;
       });
@@ -784,8 +832,8 @@
             </div>
             <div class="modal-body">
               <p style="margin-top:0;"><strong>বই:</strong> ${esc(b.name)}</p>
-              <label>নতুন প্রচ্ছদের ছবি (JPG, PNG, WEBP — সর্বোচ্চ ৫MB)
-                <input id="cov-file" type="file" accept="image/jpeg,image/png,image/webp">
+              <label>নতুন প্রচ্ছদের ছবি (JPG, PNG, WEBP, GIF — সর্বোচ্চ ১০MB)
+                <input id="cov-file" type="file" accept="image/*">
               </label>
               <p id="cov-upload-status" class="form-msg" style="margin:-6px 0 10px;"></p>
               <label>অথবা ছবির URL দিন
@@ -868,6 +916,100 @@
       renderAdminBooksList();
     });
     renderAdminBooksList();
+
+    // === Security & Password Tab Logic ===
+    adminApp.querySelectorAll("[data-toggle-pw]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const inp = document.getElementById(btn.dataset.togglePw);
+        if (!inp) return;
+        inp.type = inp.type === "password" ? "text" : "password";
+      });
+    });
+
+    const newPwInput = document.getElementById("sec-new-pw");
+    const strengthFill = document.getElementById("pw-strength-fill");
+    const strengthLabel = document.getElementById("pw-strength-label");
+    if (newPwInput && strengthFill && strengthLabel) {
+      newPwInput.addEventListener("input", () => {
+        const val = newPwInput.value;
+        let score = 0;
+        if (val.length >= 8) score++;
+        if (/[A-Z]/.test(val) && /[a-z]/.test(val)) score++;
+        if (/\d/.test(val)) score++;
+        if (/[^A-Za-z0-9]/.test(val)) score++;
+
+        if (!val) {
+          strengthFill.style.width = "0%";
+          strengthFill.className = "pw-strength-fill";
+          strengthLabel.textContent = "পাসওয়ার্ডের শক্তি: —";
+        } else if (val.length < 8 || score <= 1) {
+          strengthFill.style.width = "33%";
+          strengthFill.className = "pw-strength-fill weak";
+          strengthLabel.textContent = "পাসওয়ার্ডের শক্তি: দুর্বল";
+        } else if (score <= 2) {
+          strengthFill.style.width = "66%";
+          strengthFill.className = "pw-strength-fill medium";
+          strengthLabel.textContent = "পাসওয়ার্ডের শক্তি: মাঝারি";
+        } else {
+          strengthFill.style.width = "100%";
+          strengthFill.className = "pw-strength-fill strong";
+          strengthLabel.textContent = "পাসওয়ার্ডের শক্তি: শক্তিশালী";
+        }
+      });
+    }
+
+    const changePassForm = document.getElementById("change-pass-form");
+    if (changePassForm) {
+      changePassForm.addEventListener("submit", async e => {
+        e.preventDefault();
+        const currentPassword = document.getElementById("sec-current-pw").value;
+        const newPassword = document.getElementById("sec-new-pw").value;
+        const confirmPassword = document.getElementById("sec-confirm-pw").value;
+        const msgEl = document.getElementById("sec-msg");
+        const subBtn = document.getElementById("sec-submit-btn");
+
+        msgEl.textContent = "";
+        if (newPassword.length < 8) {
+          msgEl.className = "form-msg err";
+          msgEl.textContent = "নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।";
+          return;
+        }
+        if (newPassword !== confirmPassword) {
+          msgEl.className = "form-msg err";
+          msgEl.textContent = "নতুন পাসওয়ার্ড এবং নিশ্চিতকরণ পাসওয়ার্ড মেলেনি।";
+          return;
+        }
+
+        subBtn.disabled = true;
+        subBtn.textContent = "পরিবর্তন হচ্ছে...";
+        try {
+          const res = await fetch("/api/admin-change-password", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "Authorization": "Bearer " + adminSessionToken
+            },
+            body: JSON.stringify({ currentPassword, newPassword, confirmPassword })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data.updated) {
+            resetDraftState();
+            setLoggedIn(false);
+            loginNoticeMsg = data.message || "✅ পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে! নিরাপত্তার জন্য অনুগ্রহ করে নতুন পাসওয়ার্ড দিয়ে পুনরায় লগইন করুন।";
+            renderLogin();
+            return;
+          }
+          msgEl.className = "form-msg err";
+          msgEl.textContent = data.error || "পাসওয়ার্ড পরিবর্তন করা যায়নি।";
+        } catch {
+          msgEl.className = "form-msg err";
+          msgEl.textContent = "সার্ভারের সাথে সংযোগ করা যায়নি। আবার চেষ্টা করুন।";
+        } finally {
+          subBtn.disabled = false;
+          subBtn.textContent = "পাসওয়ার্ড পরিবর্তন করুন";
+        }
+      });
+    }
   }
 
   if (isLoggedIn()) {
