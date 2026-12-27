@@ -301,6 +301,13 @@
       }
       save("reqs", load("reqs").map(r => (r.id === id ? { ...r, status } : r)));
     },
+    async delReq(id) {
+      if (db) {
+        check(await db.from("requests").delete().eq("id", id));
+        return;
+      }
+      save("reqs", load("reqs").filter(r => r.id !== id));
+    },
     async doneReq(id) {
       return this.updateReqStatus(id, "done");
     },
