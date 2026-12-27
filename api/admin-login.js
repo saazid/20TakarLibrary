@@ -16,10 +16,17 @@ module.exports = async function handler(req, res) {
   }
 
   const expectedEmail = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
-  const expectedPassword = process.env.ADMIN_PASSWORD || "";
+  const expectedPassword = (process.env.ADMIN_PASSWORD || "").trim();
 
   if (!expectedEmail || !expectedPassword) {
-    return res.status(500).json({ error: "Server admin credentials are not configured." });
+    const missing = [
+      !expectedEmail ? "ADMIN_EMAIL" : null,
+      !expectedPassword ? "ADMIN_PASSWORD" : null
+    ].filter(Boolean);
+    return res.status(500).json({
+      authenticated: false,
+      error: `Server admin credentials are not configured. Missing Vercel Environment Variable(s): ${missing.join(", ")}. Please add them in Vercel Project Settings -> Environment Variables and redeploy.`
+    });
   }
 
   let body = req.body;
