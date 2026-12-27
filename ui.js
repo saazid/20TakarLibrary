@@ -1,0 +1,518 @@
+(function (global) {
+  const { SECTIONS, store, esc } = global.LibraryApp;
+
+  function renderNavbar(activeHrefPrefix = "") {
+    const user = store.getCurrentUser();
+    const profileLabel = user ? `👤 ${esc(user.name.split(" ")[0])}` : "অ্যাকাউন্ট / লগইন";
+    const mobileProfileLabel = user ? `👤 ${esc(user.name)} (পাঠক অ্যাকাউন্ট)` : "👤 অ্যাকাউন্ট খুলুন / লগইন করুন";
+    return `
+      <header class="navbar">
+        <div class="container nav-inner">
+          <a class="brand" href="index.html#home">
+            <img src="assets/logo.jpg" alt="২০ টাকার লাইব্রেরি লোগো">
+            <span>২০ টাকার লাইব্রেরি</span>
+          </a>
+
+          <nav class="nav-links" id="nav-links" aria-label="প্রধান মেনু">
+            <a href="${activeHrefPrefix}#home">হোম</a>
+            <a href="${activeHrefPrefix}#popular-books">জনপ্রিয় বই</a>
+            <a href="${activeHrefPrefix}#categories">ক্যাটাগরি</a>
+            <a href="${activeHrefPrefix}#about">আমাদের সম্পর্কে</a>
+            <a href="#contact">যোগাযোগ</a>
+            <a href="${activeHrefPrefix}#profile" class="mobile-user-item" id="mobile-profile-link">${mobileProfileLabel}</a>
+          </nav>
+
+          <div class="nav-actions">
+            <button class="btn-profile" id="nav-profile-btn" type="button">${profileLabel}</button>
+            <button class="hamburger" id="hamburger-btn" type="button" aria-label="মেনু খুলুন" aria-expanded="false">☰</button>
+          </div>
+        </div>
+      </header>
+    `;
+  }
+
+  function renderFooter() {
+    return `
+      <footer class="site-footer" id="contact">
+        <div class="container">
+          <div class="footer-grid">
+            <div>
+              <div class="footer-brand">
+                <img src="assets/logo.jpg" alt="২০ টাকার লাইব্রেরি">
+                <span>২০ টাকার লাইব্রেরি</span>
+              </div>
+              <p class="footer-desc">পড়ুন, জানুন, বড় হন... জ্ঞানই শক্তি। মাত্র ২০ টাকায় আপনার পছন্দের বাংলা ও ইসলামিক বইয়ের PDF সরাসরি আপনার Gmail-এ।</p>
+              <div class="social-row">
+                <a class="social-btn" href="https://www.facebook.com/20TakarLibrary/" target="_blank" rel="noopener" aria-label="Facebook">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M22 12a10 10 0 1 0-11.56 9.88v-6.99H7.9V12h2.54V9.8c0-2.5 1.49-3.89 3.77-3.89 1.09 0 2.24.2 2.24.2v2.46h-1.26c-1.24 0-1.63.77-1.63 1.56V12h2.78l-.44 2.89h-2.34v6.99A10 10 0 0 0 22 12z"/></svg>
+                </a>
+                <a class="social-btn" href="https://wa.me/8801603012448" target="_blank" rel="noopener" aria-label="WhatsApp">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12.04 2a9.93 9.93 0 0 0-8.46 15.16L2 22l4.97-1.54A9.94 9.94 0 1 0 12.04 2zm5.8 14.07c-.24.68-1.42 1.3-1.97 1.38-.52.08-1.18.11-1.91-.12-.44-.14-1-.33-1.72-.64-3.03-1.31-5-4.38-5.15-4.58-.15-.2-1.23-1.64-1.23-3.13 0-1.49.78-2.22 1.06-2.52.28-.3.61-.38.81-.38h.58c.19 0 .44-.07.69.53.25.6.86 2.1.94 2.25.08.15.13.33.03.53-.1.2-.15.33-.3.5-.15.18-.31.4-.45.54-.15.15-.3.31-.13.61.18.3.78 1.29 1.68 2.09 1.16 1.03 2.14 1.35 2.44 1.5.3.15.48.13.66-.08.18-.2.76-.88.96-1.18.2-.3.4-.25.68-.15.28.1 1.76.83 2.06.98.3.15.5.23.58.35.08.13.08.73-.16 1.41z"/></svg>
+                </a>
+                <a class="social-btn" href="mailto:20takarlibrary@gmail.com" aria-label="Gmail / Email">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z"/></svg>
+                </a>
+              </div>
+            </div>
+
+            <div>
+              <h4>ক্যাটাগরি সমূহ</h4>
+              <ul class="footer-links">
+                ${Object.values(SECTIONS).map(s => `<li><a href="${esc(s.page)}">${esc(s.name)}</a></li>`).join("")}
+                <li><a href="admin.html">অ্যাডমিন প্যানেল</a></li>
+              </ul>
+            </div>
+
+            <div>
+              <h4>যোগাযোগ</h4>
+              <ul class="footer-links">
+                <li><a href="https://wa.me/8801603012448" target="_blank" rel="noopener">WhatsApp: +880 1603-012448</a></li>
+                <li><a href="mailto:20takarlibrary@gmail.com">Email: 20takarlibrary@gmail.com</a></li>
+                <li><a href="https://www.facebook.com/20TakarLibrary/" target="_blank" rel="noopener">Facebook: /20TakarLibrary</a></li>
+                <li>bKash / Nagad (Send Money): 01603012448</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="footer-bottom">
+            <span>© ২০২৬ ২০ টাকার লাইব্রেরি — সর্বস্বত্ব সংরক্ষিত</span>
+            <span>পড়ুন, জানুন, বড় হন...</span>
+          </div>
+        </div>
+      </footer>
+    `;
+  }
+
+  function bindNavbarEvents(onAuthSuccess) {
+    const navLinks = document.getElementById("nav-links");
+    const hamburgerBtn = document.getElementById("hamburger-btn");
+    const navProfileBtn = document.getElementById("nav-profile-btn");
+    const mobileProfileLink = document.getElementById("mobile-profile-link");
+
+    if (navLinks && hamburgerBtn) {
+      hamburgerBtn.addEventListener("click", () => {
+        const isOpen = navLinks.classList.toggle("open");
+        hamburgerBtn.setAttribute("aria-expanded", String(isOpen));
+      });
+
+      navLinks.querySelectorAll("a").forEach(a => {
+        a.addEventListener("click", () => {
+          navLinks.classList.remove("open");
+          hamburgerBtn.setAttribute("aria-expanded", "false");
+        });
+      });
+    }
+
+    const handleProfileClick = e => {
+      const user = store.getCurrentUser();
+      if (user) {
+        const sec = document.getElementById("profile");
+        if (sec) {
+          e.preventDefault();
+          sec.scrollIntoView({ behavior: "smooth" });
+        } else {
+          location.href = "index.html#profile";
+        }
+      } else {
+        e.preventDefault();
+        openAuthModal(onAuthSuccess);
+      }
+    };
+
+    if (navProfileBtn) navProfileBtn.addEventListener("click", handleProfileClick);
+    if (mobileProfileLink) mobileProfileLink.addEventListener("click", handleProfileClick);
+  }
+
+  function openAuthModal(onAuthSuccess) {
+    const dlg = document.getElementById("dlg");
+    if (!dlg) return;
+
+    dlg.innerHTML = `
+      <div class="modal-head">
+        <h2>পাঠক অ্যাকাউন্ট</h2>
+        <button type="button" class="modal-close" id="auth-close" aria-label="বন্ধ করুন">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="auth-tabs">
+          <button type="button" class="pill active" id="tab-login">লগইন করুন</button>
+          <button type="button" class="pill" id="tab-register">নতুন অ্যাকাউন্ট খুলুন</button>
+          <button type="button" class="pill" id="tab-guest">অর্ডার ট্র্যাক</button>
+        </div>
+
+        <form id="modal-login-form">
+          <p style="margin:0 0 12px;color:var(--muted);font-size:0.9rem;">আপনার কেনা সব PDF বই ও ৬–১২ ঘণ্টার অর্ডার স্ট্যাটাস দেখতে লগইন করুন।</p>
+          <label>Gmail / ইমেইল
+            <input id="m-login-email" type="email" required placeholder="yourname@gmail.com">
+          </label>
+          <label>পাসওয়ার্ড
+            <input id="m-login-pass" type="password" required placeholder="আপনার পাসওয়ার্ড">
+          </label>
+          <button type="submit" class="btn btn-yellow btn-full">লগইন করুন</button>
+          <p id="m-login-msg" class="form-msg"></p>
+        </form>
+
+        <form id="modal-reg-form" style="display:none;">
+          <label>আপনার পূর্ণ নাম
+            <input id="m-reg-name" required maxlength="80" placeholder="যেমন: তানভীর আহমেদ">
+          </label>
+          <label>Gmail ঠিকানা (PDF কেনার সময় যেটি ব্যবহার করেন)
+            <input id="m-reg-email" type="email" required placeholder="yourname@gmail.com">
+          </label>
+          <label>ফোন নম্বর
+            <input id="m-reg-phone" type="tel" required placeholder="01XXXXXXXXX">
+          </label>
+          <label>পাসওয়ার্ড
+            <input id="m-reg-pass" type="password" required minlength="4" placeholder="কমপক্ষে ৪ অক্ষর">
+          </label>
+          <button type="submit" class="btn btn-full">অ্যাকাউন্ট তৈরি করুন</button>
+          <p id="m-reg-msg" class="form-msg"></p>
+        </form>
+
+        <form id="modal-guest-form" style="display:none;">
+          <p style="margin:0 0 12px;color:var(--muted);font-size:0.9rem;">অ্যাকাউন্ট না থাকলে আপনার Gmail ও Transaction ID (TrxID) দিয়ে অর্ডার স্ট্যাটাস দেখুন।</p>
+          <label>Gmail ঠিকানা
+            <input id="m-gt-gmail" type="email" required placeholder="yourname@gmail.com">
+          </label>
+          <label>Transaction ID (TrxID)
+            <input id="m-gt-trx" required placeholder="যেমন: 9K7A2X5M1Q">
+          </label>
+          <button type="submit" class="btn btn-full">অর্ডার খুঁজুন</button>
+          <div id="m-gt-result" style="margin-top:12px;"></div>
+        </form>
+      </div>
+    `;
+
+    document.getElementById("auth-close").addEventListener("click", () => dlg.close());
+
+    const tabLogin = document.getElementById("tab-login");
+    const tabReg = document.getElementById("tab-register");
+    const tabGuest = document.getElementById("tab-guest");
+    const fLogin = document.getElementById("modal-login-form");
+    const fReg = document.getElementById("modal-reg-form");
+    const fGuest = document.getElementById("modal-guest-form");
+
+    function setTab(which) {
+      tabLogin.classList.toggle("active", which === "login");
+      tabReg.classList.toggle("active", which === "reg");
+      tabGuest.classList.toggle("active", which === "guest");
+      fLogin.style.display = which === "login" ? "block" : "none";
+      fReg.style.display = which === "reg" ? "block" : "none";
+      fGuest.style.display = which === "guest" ? "block" : "none";
+    }
+
+    tabLogin.addEventListener("click", () => setTab("login"));
+    tabReg.addEventListener("click", () => setTab("reg"));
+    tabGuest.addEventListener("click", () => setTab("guest"));
+
+    fLogin.addEventListener("submit", e => {
+      e.preventDefault();
+      const msg = document.getElementById("m-login-msg");
+      try {
+        store.loginUser(
+          document.getElementById("m-login-email").value.trim(),
+          document.getElementById("m-login-pass").value
+        );
+        dlg.close();
+        if (typeof onAuthSuccess === "function") onAuthSuccess();
+      } catch (err) {
+        msg.className = "form-msg err";
+        msg.textContent = err.message;
+      }
+    });
+
+    fReg.addEventListener("submit", e => {
+      e.preventDefault();
+      const msg = document.getElementById("m-reg-msg");
+      try {
+        store.registerUser({
+          name: document.getElementById("m-reg-name").value.trim(),
+          email: document.getElementById("m-reg-email").value.trim(),
+          phone: document.getElementById("m-reg-phone").value.trim(),
+          password: document.getElementById("m-reg-pass").value
+        });
+        dlg.close();
+        if (typeof onAuthSuccess === "function") onAuthSuccess();
+      } catch (err) {
+        msg.className = "form-msg err";
+        msg.textContent = err.message;
+      }
+    });
+
+    fGuest.addEventListener("submit", async e => {
+      e.preventDefault();
+      const resBox = document.getElementById("m-gt-result");
+      const matches = await store.findOrder(
+        document.getElementById("m-gt-gmail").value,
+        document.getElementById("m-gt-trx").value
+      );
+      if (!matches.length) {
+        resBox.innerHTML = `<p class="form-msg err">এই Gmail এবং TrxID-এর কোনো অর্ডার পাওয়া যায়নি।</p>`;
+        return;
+      }
+      const books = await store.books();
+      resBox.innerHTML = matches.map(o => renderOrderTrackerCard(o, books.find(b => b.id === o.book_id))).join("");
+    });
+
+    dlg.showModal();
+  }
+
+  const SECTION_GRADIENTS = {
+    islamic: ["#1b5e20", "#0d3311"],
+    bangla: ["#5b1fb5", "#17175c"],
+    thriller: ["#880e4f", "#311b92"],
+    kids: ["#e65100", "#bf360c"],
+    history_travel: ["#37474f", "#1c313a"],
+    self_dev: ["#4a148c", "#17175c"]
+  };
+
+  function getBookCover(b) {
+    if (b.cover) return b.cover;
+    const [bg1, bg2] = SECTION_GRADIENTS[b.section] || ["#5b1fb5", "#17175c"];
+    return global.LibraryApp.makeCoverSvg(b.name, b.author || "২০ টাকার লাইব্রেরি", bg1, bg2);
+  }
+
+  function renderBookCard(b) {
+    const catName = SECTIONS[b.section]?.name || b.section;
+    const coverSrc = getBookCover(b);
+    return `
+      <article class="book-card">
+        <div class="book-cover-wrap">
+          <img src="${esc(coverSrc)}" alt="${esc(b.name)}" loading="lazy">
+          <span class="book-price-badge">২০ টাকা</span>
+          <span class="book-bottom-badge">PDF মাত্র ২০ টাকা</span>
+        </div>
+        <div class="book-body">
+          <span class="book-cat">${esc(catName)}</span>
+          <h3 class="book-title">${esc(b.name)}</h3>
+          <p class="book-author">${esc(b.author || "২০ টাকার লাইব্রেরি")}</p>
+          <div class="book-footer">
+            <span class="book-price">৳২০ <small>PDF</small></span>
+            <button type="button" class="btn btn-sm" data-buy-id="${esc(b.id)}">Buy PDF</button>
+          </div>
+        </div>
+      </article>
+    `;
+  }
+
+  function openBuyModal(book, onOrderSuccess) {
+    const dlg = document.getElementById("dlg");
+    if (!dlg) return;
+    const user = store.getCurrentUser();
+    let selectedMethod = "bkash";
+
+    dlg.innerHTML = `
+      <div class="modal-head">
+        <h2>Buy PDF — মাত্র ২০ টাকা</h2>
+        <button type="button" class="modal-close" id="dlg-close" aria-label="বন্ধ করুন">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-book-summary">
+          <img src="${esc(getBookCover(book))}" alt="">
+          <div>
+            <strong>${esc(book.name)}</strong>
+            <div class="modal-book-cat">${esc(SECTIONS[book.section]?.name || "")}</div>
+            <div class="modal-book-price">মূল্য: ২০ টাকা (PDF)</div>
+          </div>
+        </div>
+
+        <form id="buy-form">
+          <label>আপনার পূর্ণ নাম
+            <input id="buy-name" required maxlength="80" value="${esc(user ? user.name : "")}" placeholder="আপনার নাম লিখুন">
+          </label>
+          <label>Gmail ঠিকানা (যেই ইমেইলে PDF পাবেন)
+            <input id="buy-gmail" type="email" required value="${esc(user ? user.email : "")}" placeholder="yourname@gmail.com">
+          </label>
+
+          <div class="pay-label">পেমেন্ট মাধ্যম নির্বাচন করুন</div>
+          <div class="pay-methods">
+            <label class="pay-option selected-bkash" id="opt-bkash">
+              <input type="radio" name="pay_method" value="bkash" checked>
+              <img src="assets/bkash.png" alt="bKash" class="pay-logo">
+              <div class="pay-wordmark">
+                <strong class="bkash-text">bKash</strong>
+                <small>Send Money</small>
+              </div>
+            </label>
+            <label class="pay-option" id="opt-nagad">
+              <input type="radio" name="pay_method" value="nagad">
+              <img src="assets/nagad.png" alt="Nagad" class="pay-logo">
+              <div class="pay-wordmark">
+                <strong class="nagad-text">Nagad</strong>
+                <small>Send Money</small>
+              </div>
+            </label>
+          </div>
+
+          <div class="pay-instructions">
+            <div class="pay-inst-title">পেমেন্ট নির্দেশনা (<span id="method-label">bKash</span>):</div>
+            <div class="pay-inst-sub">নিচের নম্বরে <strong>২০ টাকা Send Money</strong> করুন (bKash ও Nagad একই নম্বর):</div>
+            <div class="copy-row">
+              <strong>01603012448</strong>
+              <button type="button" id="copy-num-btn" class="btn btn-sm btn-yellow">নম্বর কপি করুন</button>
+            </div>
+          </div>
+
+          <label>Transaction ID (TrxID) অথবা যে নম্বর থেকে টাকা পাঠিয়েছেন
+            <input id="buy-trx" required maxlength="60" placeholder="যেমন: 9K7A2X5M1Q অথবা 017XXXXXXXX">
+          </label>
+
+          <button type="submit" class="btn btn-full">অর্ডার কনফার্ম করুন</button>
+          <p id="buy-err" class="form-msg"></p>
+        </form>
+      </div>
+    `;
+
+    document.getElementById("dlg-close").addEventListener("click", () => dlg.close());
+
+    const optBkash = document.getElementById("opt-bkash");
+    const optNagad = document.getElementById("opt-nagad");
+    const methodLabel = document.getElementById("method-label");
+
+    dlg.querySelectorAll('input[name="pay_method"]').forEach(radio => {
+      radio.addEventListener("change", () => {
+        selectedMethod = radio.value;
+        optBkash.classList.toggle("selected-bkash", selectedMethod === "bkash");
+        optNagad.classList.toggle("selected-nagad", selectedMethod === "nagad");
+        methodLabel.textContent = selectedMethod === "bkash" ? "bKash" : "Nagad";
+      });
+    });
+
+    const copyBtn = document.getElementById("copy-num-btn");
+    copyBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText("01603012448");
+        copyBtn.textContent = "✓ কপি হয়েছে!";
+        setTimeout(() => (copyBtn.textContent = "নম্বর কপি করুন"), 2000);
+      } catch {
+        copyBtn.textContent = "01603012448";
+      }
+    });
+
+    document.getElementById("buy-form").addEventListener("submit", async ev => {
+      ev.preventDefault();
+      const name = document.getElementById("buy-name").value.trim();
+      const gmail = document.getElementById("buy-gmail").value.trim().toLowerCase();
+      const trxId = document.getElementById("buy-trx").value.trim();
+      const errEl = document.getElementById("buy-err");
+
+      try {
+        const order = {
+          id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+          name,
+          gmail,
+          book_id: book.id,
+          payment_method: selectedMethod,
+          trx_id: trxId,
+          status: "pending",
+          created_at: new Date().toISOString()
+        };
+        await store.addReq(order);
+        if (typeof onOrderSuccess === "function") onOrderSuccess();
+
+        dlg.querySelector(".modal-body").innerHTML = `
+          <div class="order-success-box">
+            <div class="success-icon">✅</div>
+            <h3>আপনার অর্ডারটি গ্রহণ করা হয়েছে!</h3>
+            <p>বই: <strong>${esc(book.name)}</strong><br>মাধ্যম: <strong>${selectedMethod === "bkash" ? "bKash" : "Nagad"}</strong> (${esc(trxId)})</p>
+            <div class="success-note">
+              পেমেন্ট যাচাই হওয়ার পর আপনার <strong>${esc(gmail)}</strong> ঠিকানায় PDF লিংক পাঠানো হবে। যেকোনো প্রয়োজনে WhatsApp করুন: <strong>+880 1603-012448</strong>
+            </div>
+            <button type="button" id="done-close" class="btn">ঠিক আছে</button>
+          </div>
+        `;
+        document.getElementById("done-close").addEventListener("click", () => dlg.close());
+      } catch {
+        errEl.className = "form-msg err";
+        errEl.textContent = "অর্ডার পাঠানো যায়নি। আবার চেষ্টা করুন।";
+      }
+    });
+
+    dlg.showModal();
+  }
+
+  function formatRemaining12h(createdAt) {
+    const start = Date.parse(createdAt) || Date.now();
+    const target = start + 12 * 3600 * 1000;
+    const diffSec = Math.max(0, Math.floor((target - Date.now()) / 1000));
+    if (diffSec === 0) return "সময়সীমা অতিক্রান্ত (WhatsApp-এ যোগাযোগ করুন)";
+    const h = String(Math.floor(diffSec / 3600)).padStart(2, "0");
+    const m = String(Math.floor((diffSec % 3600) / 60)).padStart(2, "0");
+    const s = String(diffSec % 60).padStart(2, "0");
+    return `${h}:${m}:${s} বাকি (৬–১২ ঘণ্টার মধ্যে ডেলিভারি)`;
+  }
+
+  function renderOrderTrackerCard(order, book) {
+    const status = order.status || "pending";
+    const step1Done = true;
+    const step2Done = status === "verified" || status === "done";
+    const step3Done = status === "done";
+    const step2Active = status === "pending";
+    const step3Active = status === "verified";
+
+    const catName = book ? (SECTIONS[book.section]?.name || book.section) : "লাইব্রেরি";
+    const coverSrc = book ? getBookCover(book) : "assets/logo.jpg";
+    const title = book ? book.name : "বই";
+    const methodLabel = (order.payment_method || "bkash").toLowerCase() === "nagad" ? "Nagad" : "bKash";
+    const dateStr = order.created_at ? new Date(order.created_at).toLocaleString("bn-BD") : "";
+
+    const statusBadge =
+      status === "done"
+        ? `<span class="badge-done">✓ PDF অ্যাক্সেস পাঠানো হয়েছে</span>`
+        : status === "verified"
+        ? `<span class="badge-verified">✓ পেমেন্ট যাচাই সম্পন্ন</span>`
+        : `<span class="badge-pending">⏳ পেমেন্ট যাচাই চলছে</span>`;
+
+    return `
+      <article class="order-card">
+        <div class="order-card-top">
+          <img class="order-cover" src="${esc(coverSrc)}" alt="${esc(title)}">
+          <div class="order-meta">
+            <span class="book-cat">${esc(catName)}</span>
+            <h4>${esc(title)}</h4>
+            <div class="order-details-list">
+              <span><strong>তারিখ:</strong> ${esc(dateStr)}</span>
+              <span><strong>পেমেন্ট:</strong> ${esc(methodLabel)} • <strong>TrxID:</strong> ${esc(order.trx_id || "N/A")}</span>
+              <span><strong>Gmail:</strong> ${esc(order.gmail)}</span>
+            </div>
+            <div class="order-status-wrap">${statusBadge}</div>
+          </div>
+        </div>
+
+        <div class="tracker-steps" aria-label="অর্ডার ট্র্যাকিং">
+          <div class="t-step ${step1Done ? "done" : ""}">
+            <span class="t-dot">১</span>
+            <span class="t-label">অর্ডার গৃহীত</span>
+          </div>
+          <div class="t-line ${step2Done ? "done" : ""}"></div>
+          <div class="t-step ${step2Done ? "done" : step2Active ? "active" : ""}">
+            <span class="t-dot">২</span>
+            <span class="t-label">পেমেন্ট যাচাই (${esc(methodLabel)})</span>
+          </div>
+          <div class="t-line ${step3Done ? "done" : ""}"></div>
+          <div class="t-step ${step3Done ? "done" : step3Active ? "active" : ""}">
+            <span class="t-dot">৩</span>
+            <span class="t-label">Gmail-এ PDF পাঠানো</span>
+          </div>
+        </div>
+
+        <div class="tracker-footer">
+          ${status === "done"
+            ? `<span class="tracker-done-msg">✅ আপনার Gmail (Inbox ও Spam ফোল্ডার) চেক করুন।</span>`
+            : `<span class="tracker-timer" data-order-created="${esc(order.created_at || "")}">⏱️ ${formatRemaining12h(order.created_at)}</span>`}
+        </div>
+      </article>
+    `;
+  }
+
+  global.LibraryUI = {
+    renderNavbar,
+    renderFooter,
+    bindNavbarEvents,
+    renderBookCard,
+    getBookCover,
+    openBuyModal,
+    openAuthModal,
+    renderOrderTrackerCard,
+    formatRemaining12h
+  };
+})(window);
