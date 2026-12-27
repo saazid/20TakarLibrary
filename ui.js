@@ -128,52 +128,52 @@
     if (!dlg) return;
 
     dlg.innerHTML = `
-      <div class="modal-head">
-        <h2>পাঠক অ্যাকাউন্ট</h2>
+      <div class="modal-head auth-modal-head">
+        <h2>🔐 পাঠক অ্যাকাউন্ট</h2>
         <button type="button" class="modal-close" id="auth-close" aria-label="বন্ধ করুন">✕</button>
       </div>
-      <div class="modal-body">
-        <div class="auth-tabs">
-          <button type="button" class="pill active" id="tab-login">লগইন করুন</button>
-          <button type="button" class="pill" id="tab-register">নতুন অ্যাকাউন্ট খুলুন</button>
-          <button type="button" class="pill" id="tab-guest">অর্ডার ট্র্যাক</button>
+      <div class="modal-body auth-modal-body">
+        <div class="auth-tabs" role="tablist">
+          <button type="button" class="auth-tab active" id="tab-login">লগইন</button>
+          <button type="button" class="auth-tab" id="tab-register">নতুন অ্যাকাউন্ট খুলুন</button>
+          <button type="button" class="auth-tab" id="tab-guest">অর্ডার ট্র্যাক</button>
         </div>
 
-        <form id="modal-login-form">
-          <p style="margin:0 0 12px;color:var(--muted);font-size:0.9rem;">আপনার কেনা সব PDF বই ও ৬–১২ ঘণ্টার অর্ডার স্ট্যাটাস দেখতে লগইন করুন।</p>
-          <label>Gmail / ইমেইল
+        <form id="modal-login-form" class="auth-form">
+          <p class="auth-sub">আপনার কেনা সব PDF বই ও ৬–১২ ঘণ্টার অর্ডার স্ট্যাটাস দেখতে লগইন করুন।</p>
+          <label>📧 Gmail / ইমেইল
             <input id="m-login-email" type="email" required placeholder="yourname@gmail.com">
           </label>
-          <label>পাসওয়ার্ড
+          <label>🔑 পাসওয়ার্ড
             <input id="m-login-pass" type="password" required placeholder="আপনার পাসওয়ার্ড">
           </label>
           <button type="submit" class="btn btn-yellow btn-full">লগইন করুন</button>
           <p id="m-login-msg" class="form-msg"></p>
         </form>
 
-        <form id="modal-reg-form" style="display:none;">
-          <label>আপনার পূর্ণ নাম
+        <form id="modal-reg-form" class="auth-form" style="display:none;">
+          <label>👤 আপনার পূর্ণ নাম
             <input id="m-reg-name" required maxlength="80" placeholder="যেমন: তানভীর আহমেদ">
           </label>
-          <label>Gmail ঠিকানা (PDF কেনার সময় যেটি ব্যবহার করেন)
+          <label>📧 Gmail ঠিকানা (PDF কেনার সময় যেটি ব্যবহার করেন)
             <input id="m-reg-email" type="email" required placeholder="yourname@gmail.com">
           </label>
-          <label>ফোন নম্বর
+          <label>📱 ফোন নম্বর
             <input id="m-reg-phone" type="tel" required placeholder="01XXXXXXXXX">
           </label>
-          <label>পাসওয়ার্ড
+          <label>🔑 পাসওয়ার্ড
             <input id="m-reg-pass" type="password" required minlength="4" placeholder="কমপক্ষে ৪ অক্ষর">
           </label>
           <button type="submit" class="btn btn-full">অ্যাকাউন্ট তৈরি করুন</button>
           <p id="m-reg-msg" class="form-msg"></p>
         </form>
 
-        <form id="modal-guest-form" style="display:none;">
-          <p style="margin:0 0 12px;color:var(--muted);font-size:0.9rem;">অ্যাকাউন্ট না থাকলে আপনার Gmail ও Transaction ID (TrxID) দিয়ে অর্ডার স্ট্যাটাস দেখুন।</p>
-          <label>Gmail ঠিকানা
+        <form id="modal-guest-form" class="auth-form" style="display:none;">
+          <p class="auth-sub">অ্যাকাউন্ট না থাকলে আপনার Gmail ও Transaction ID (TrxID) দিয়ে অর্ডার স্ট্যাটাস দেখুন।</p>
+          <label>📧 Gmail ঠিকানা
             <input id="m-gt-gmail" type="email" required placeholder="yourname@gmail.com">
           </label>
-          <label>Transaction ID (TrxID)
+          <label>🧾 Transaction ID (TrxID)
             <input id="m-gt-trx" required placeholder="যেমন: 9K7A2X5M1Q">
           </label>
           <button type="submit" class="btn btn-full">অর্ডার খুঁজুন</button>
