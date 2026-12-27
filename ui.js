@@ -398,9 +398,12 @@
       try {
         const order = {
           id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+          user_id: user ? user.id : null,
+          order_type: user ? "registered" : "guest",
           name,
           gmail,
           book_id: book.id,
+          price: 20,
           payment_method: selectedMethod,
           trx_id: trxId,
           status: "pending",
@@ -441,13 +444,22 @@
     return `${h}:${m}:${s} বাকি (৬–১২ ঘণ্টার মধ্যে ডেলিভারি)`;
   }
 
+  function normalizeOrderStatus(st) {
+    const s = (st || "pending").toLowerCase();
+    if (s === "done" || s === "delivered") return "delivered";
+    if (s === "verified" || s === "confirmed") return "confirmed";
+    if (s === "cancelled") return "cancelled";
+    return "pending";
+  }
+
   function renderOrderTrackerCard(order, book) {
-    const status = order.status || "pending";
-    const step1Done = true;
-    const step2Done = status === "verified" || status === "done";
-    const step3Done = status === "done";
+    const status = normalizeOrderStatus(order.status);
+    const isCancelled = status === "cancelled";
+    const step1Done = !isCancelled;
+    const step2Done = status === "confirmed" || status === "delivered";
+    const step3Done = status === "delivered";
     const step2Active = status === "pending";
-    const step3Active = status === "verified";
+    const step3Active = status === "confirmed";
 
     const catName = book ? (SECTIONS[book.section]?.name || book.section) : "লাইব্রেরি";
     const coverSrc = book ? getBookCover(book) : "assets/logo.jpg";
@@ -456,11 +468,13 @@
     const dateStr = order.created_at ? new Date(order.created_at).toLocaleString("bn-BD") : "";
 
     const statusBadge =
-      status === "done"
-        ? `<span class="badge-done">✓ PDF অ্যাক্সেস পাঠানো হয়েছে</span>`
-        : status === "verified"
-        ? `<span class="badge-verified">✓ পেমেন্ট যাচাই সম্পন্ন</span>`
-        : `<span class="badge-pending">⏳ পেমেন্ট যাচাই চলছে</span>`;
+      status === "delivered"
+        ? `<span class="badge-done">✓ পাঠানো হয়েছে (Delivered)</span>`
+        : status === "confirmed"
+        ? `<span class="badge-verified">✓ নিশ্চিত (Confirmed)</span>`
+        : status === "cancelled"
+        ? `<span class="badge-cancelled">✕ বাতিল (Cancelled)</span>`
+        : `<span class="badge-pending">⏳ অপেক্ষমাণ (Pending)</span>`;
 
     return `
       <article class="order-card">
@@ -470,6 +484,7 @@
             <span class="book-cat">${esc(catName)}</span>
             <h4>${esc(title)}</h4>
             <div class="order-details-list">
+              <span><strong>মূল্য:</strong> ২০ টাকা</span>
               <span><strong>তারিখ:</strong> ${esc(dateStr)}</span>
               <span><strong>পেমেন্ট:</strong> ${esc(methodLabel)} • <strong>TrxID:</strong> ${esc(order.trx_id || "N/A")}</span>
               <span><strong>Gmail:</strong> ${esc(order.gmail)}</span>
@@ -478,28 +493,34 @@
           </div>
         </div>
 
-        <div class="tracker-steps" aria-label="অর্ডার ট্র্যাকিং">
-          <div class="t-step ${step1Done ? "done" : ""}">
-            <span class="t-dot">১</span>
-            <span class="t-label">অর্ডার গৃহীত</span>
+        ${isCancelled ? `
+          <div class="tracker-footer">
+            <span class="form-msg err" style="margin:0;">অর্ডারটি বাতিল করা হয়েছে। প্রয়োজনে WhatsApp-এ যোগাযোগ করুন: +880 1603-012448</span>
           </div>
-          <div class="t-line ${step2Done ? "done" : ""}"></div>
-          <div class="t-step ${step2Done ? "done" : step2Active ? "active" : ""}">
-            <span class="t-dot">২</span>
-            <span class="t-label">পেমেন্ট যাচাই (${esc(methodLabel)})</span>
+        ` : `
+          <div class="tracker-steps" aria-label="অর্ডার ট্র্যাকিং">
+            <div class="t-step ${step1Done ? "done" : ""}">
+              <span class="t-dot">১</span>
+              <span class="t-label">অর্ডার গৃহীত</span>
+            </div>
+            <div class="t-line ${step2Done ? "done" : ""}"></div>
+            <div class="t-step ${step2Done ? "done" : step2Active ? "active" : ""}">
+              <span class="t-dot">২</span>
+              <span class="t-label">নিশ্চিত (${esc(methodLabel)})</span>
+            </div>
+            <div class="t-line ${step3Done ? "done" : ""}"></div>
+            <div class="t-step ${step3Done ? "done" : step3Active ? "active" : ""}">
+              <span class="t-dot">৩</span>
+              <span class="t-label">Gmail-এ PDF পাঠানো</span>
+            </div>
           </div>
-          <div class="t-line ${step3Done ? "done" : ""}"></div>
-          <div class="t-step ${step3Done ? "done" : step3Active ? "active" : ""}">
-            <span class="t-dot">৩</span>
-            <span class="t-label">Gmail-এ PDF পাঠানো</span>
-          </div>
-        </div>
 
-        <div class="tracker-footer">
-          ${status === "done"
-            ? `<span class="tracker-done-msg">✅ আপনার Gmail (Inbox ও Spam ফোল্ডার) চেক করুন।</span>`
-            : `<span class="tracker-timer" data-order-created="${esc(order.created_at || "")}">⏱️ ${formatRemaining12h(order.created_at)}</span>`}
-        </div>
+          <div class="tracker-footer">
+            ${status === "delivered"
+              ? `<span class="tracker-done-msg">✅ আপনার Gmail (Inbox ও Spam ফোল্ডার) চেক করুন।</span>`
+              : `<span class="tracker-timer" data-order-created="${esc(order.created_at || "")}">⏱️ ${formatRemaining12h(order.created_at)}</span>`}
+          </div>
+        `}
       </article>
     `;
   }
@@ -513,6 +534,7 @@
     openBuyModal,
     openAuthModal,
     renderOrderTrackerCard,
+    normalizeOrderStatus,
     formatRemaining12h
   };
 })(window);
