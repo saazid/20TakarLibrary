@@ -250,9 +250,9 @@
               const book = allBooks.find(b => b.id === o.book_id);
               return renderOrderTrackerCard(o, book);
             }).join("")}</div>`
-          : `<div class="card-box" style="text-align:center;">
-              <p style="color:var(--muted);margin:0 0 12px;">আপনার এই Gmail দিয়ে এখনো কোনো PDF কেনা হয়নি।</p>
-              <a href="#categories" class="btn btn-sm">বই দেখুন →</a>
+          : `<div class="card-box empty-orders-box" style="text-align:center;">
+              <p style="color:var(--muted);margin:0 0 14px;font-size:1rem;">আপনার এখনো কোনো অর্ডার নেই। বই কিনতে লাইব্রেরি ঘুরে দেখুন!</p>
+              <a href="#categories" class="btn btn-yellow btn-sm">বই দেখুন →</a>
             </div>`}
       </div>
     `;
