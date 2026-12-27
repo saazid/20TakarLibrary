@@ -271,13 +271,21 @@
     return global.LibraryApp.makeCoverSvg(b.name, b.author || "২০ টাকার লাইব্রেরি", bg1, bg2);
   }
 
+  function safeUrl(u) {
+    const s = String(u || "").trim();
+    if (/^(https?:\/\/|data:image\/|assets\/)/i.test(s)) {
+      return s.replace(/["'<>]/g, "");
+    }
+    return "assets/logo.jpg";
+  }
+
   function renderBookCard(b) {
     const catName = SECTIONS[b.section]?.name || b.section;
     const coverSrc = getBookCover(b);
     return `
       <article class="book-card">
         <div class="book-cover-wrap">
-          <img src="${esc(coverSrc)}" alt="${esc(b.name)}" loading="lazy">
+          <img src="${safeUrl(coverSrc)}" alt="${esc(b.name)}" loading="lazy">
           <span class="book-price-badge">২০ টাকা</span>
           <span class="book-bottom-badge">PDF মাত্র ২০ টাকা</span>
         </div>
