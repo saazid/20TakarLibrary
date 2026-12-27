@@ -1,0 +1,509 @@
+(function () {
+  const { SECTIONS, store, shrinkImage, esc, makeCoverSvg } = window.LibraryApp;
+  const adminApp = document.getElementById("admin-app");
+  const dlg = document.getElementById("admin-dlg");
+
+  const ADMIN_EMAIL = "admin@gmail.com";
+  const ADMIN_PASS = "admin123";
+  const AUTH_KEY = "20tl_admin_auth";
+
+  // Draft / staging state (committed only when Admin clicks "সেভ করুন")
+  let baseBooks = [];
+  let baseReqs = [];
+  let draftAdds = [];
+  let draftDeletes = new Set();
+  let draftCovers = {};
+  let draftFeatured = {};
+  let draftOrderStatuses = {};
+  let lastSavedMsg = "";
+
+  function hasPendingChanges() {
+    return (
+      draftAdds.length > 0 ||
+      draftDeletes.size > 0 ||
+      Object.keys(draftCovers).length > 0 ||
+      Object.keys(draftFeatured).length > 0 ||
+      Object.keys(draftOrderStatuses).length > 0
+    );
+  }
+
+  function pendingCount() {
+    return (
+      draftAdds.length +
+      draftDeletes.size +
+      Object.keys(draftCovers).length +
+      Object.keys(draftFeatured).length +
+      Object.keys(draftOrderStatuses).length
+    );
+  }
+
+  function resetDraftState() {
+    draftAdds = [];
+    draftDeletes = new Set();
+    draftCovers = {};
+    draftFeatured = {};
+    draftOrderStatuses = {};
+  }
+
+  function isLoggedIn() {
+    return sessionStorage.getItem(AUTH_KEY) === "1" || localStorage.getItem(AUTH_KEY) === "1";
+  }
+
+  function setLoggedIn(val) {
+    if (val) {
+      sessionStorage.setItem(AUTH_KEY, "1");
+      localStorage.setItem(AUTH_KEY, "1");
+    } else {
+      sessionStorage.removeItem(AUTH_KEY);
+      localStorage.removeItem(AUTH_KEY);
+    }
+  }
+
+  function renderLogin() {
+    adminApp.innerHTML = `
+      <div class="admin-login-wrap">
+        <form class="admin-login-card" id="admin-login-form">
+          <div style="text-align:center;margin-bottom:20px;">
+            <img src="assets/logo.jpg" alt="লোগো" style="width:60px;height:60px;border-radius:14px;margin:0 auto 10px;border:2px solid var(--y);">
+            <h1 style="margin:0;font-size:1.5rem;color:var(--n);">অ্যাডমিন লগইন</h1>
+            <p style="margin:4px 0 0;color:var(--muted);font-size:0.92rem;">২০ টাকার লাইব্রেরি — কন্ট্রোল প্যানেল</p>
+          </div>
+          <label>অ্যাডমিন ইমেইল
+            <input id="admin-email" type="email" required placeholder="ইমেইল লিখুন" autocomplete="username">
+          </label>
+          <label>পাসওয়ার্ড
+            <input id="admin-pass" type="password" required placeholder="পাসওয়ার্ড লিখুন" autocomplete="current-password">
+          </label>
+          <button type="submit" class="btn btn-full">লগইন করুন</button>
+          <p id="login-err" class="form-msg err"></p>
+          <div style="text-align:center;margin-top:16px;">
+            <a href="index.html" style="color:var(--p);text-decoration:none;font-weight:600;font-size:0.92rem;">← পাবলিক ওয়েবসাইটে ফিরে যান</a>
+          </div>
+        </form>
+      </div>
+    `;
+
+    document.getElementById("admin-login-form").addEventListener("submit", async e => {
+      e.preventDefault();
+      const email = document.getElementById("admin-email").value.trim().toLowerCase();
+      const pass = document.getElementById("admin-pass").value;
+      if (email === ADMIN_EMAIL && pass === ADMIN_PASS) {
+        setLoggedIn(true);
+        await loadAndRender();
+      } else {
+        document.getElementById("login-err").textContent = "ইমেইল বা পাসওয়ার্ড সঠিক নয়।";
+      }
+    });
+  }
+
+  function getWorkingBooks() {
+    return [...draftAdds, ...baseBooks].map(b => ({
+      ...b,
+      cover: draftCovers[b.id] ? draftCovers[b.id].url : b.cover,
+      featured: draftFeatured[b.id] !== undefined ? draftFeatured[b.id] : Boolean(b.featured),
+      _pendingDelete: draftDeletes.has(b.id)
+    }));
+  }
+
+  function getWorkingReqs() {
+    return baseReqs.map(r => ({
+      ...r,
+      status: draftOrderStatuses[r.id] !== undefined ? draftOrderStatuses[r.id] : r.status
+    }));
+  }
+
+  async function commitChanges() {
+    for (const addItem of draftAdds) {
+      await store.addBook(addItem.book, addItem.blob, addItem.coverUrl);
+    }
+    for (const id of draftDeletes) {
+      await store.delBook(id);
+    }
+    for (const [id, cov] of Object.entries(draftCovers)) {
+      await store.updateBookCover(id, cov.blob, cov.url);
+    }
+    for (const [id, feat] of Object.entries(draftFeatured)) {
+      await store.toggleFeatured(id, feat);
+    }
+    for (const [id, st] of Object.entries(draftOrderStatuses)) {
+      await store.updateReqStatus(id, st);
+    }
+    resetDraftState();
+    lastSavedMsg = "✓ সফলভাবে সেভ হয়েছে! লাইভ ওয়েবসাইটে সব পরিবর্তন যুক্ত হয়েছে।";
+    await loadAndRender();
+  }
+
+  async function loadAndRender() {
+    [baseBooks, baseReqs] = await Promise.all([store.books(), store.reqs()]);
+    renderDashboard();
+  }
+
+  function renderDashboard() {
+    const books = getWorkingBooks();
+    const activeBooksCount = books.filter(b => !b._pendingDelete).length;
+    const reqs = getWorkingReqs();
+    const users = store.getUsers();
+    const bookTitle = id => esc(books.find(b => b.id === id)?.name || "মুছে ফেলা বই");
+    const dirty = hasPendingChanges();
+    const pCount = pendingCount();
+
+    adminApp.innerHTML = `
+      <div class="container" style="padding:28px 16px 56px;">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:14px;margin-bottom:20px;">
+          <div>
+            <h1 style="margin:0;color:var(--n);">অ্যাডমিন কন্ট্রোল প্যানেল</h1>
+            <p style="margin:2px 0 0;color:var(--muted);">সব পরিবর্তন খসড়া হিসেবে থাকে—স্থায়ী করতে <strong>"সেভ করুন"</strong> বাটনে ক্লিক করুন।</p>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <a href="index.html" class="btn btn-yellow btn-sm">পাবলিক সাইট দেখুন ↗</a>
+            <button type="button" id="admin-logout-btn" class="btn btn-danger btn-sm">লগআউট</button>
+          </div>
+        </div>
+
+        <div class="card-box" id="save-bar-top" style="margin-bottom:22px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;border:2px solid ${dirty ? 'var(--p)' : 'var(--border)'};background:${dirty ? '#f6f1ff' : '#fff'};">
+          <div>
+            <strong>${dirty ? `অসংরক্ষিত পরিবর্তন: ${pCount}টি` : "সব পরিবর্তন সংরক্ষিত আছে"}</strong>
+            ${lastSavedMsg ? `<div class="form-msg ok" style="margin-top:4px;">${esc(lastSavedMsg)}</div>` : ""}
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            ${dirty ? `<button type="button" id="discard-btn-top" class="btn btn-sm btn-danger">বাতিল করুন</button>` : ""}
+            <button type="button" id="save-all-btn-top" class="btn ${dirty ? 'btn-yellow' : ''}" ${dirty ? "" : "disabled style='opacity:0.6;cursor:not-allowed;'"}>💾 সেভ করুন</button>
+          </div>
+        </div>
+
+        <div class="admin-stats">
+          <div class="stat-card"><span>মোট বই</span><strong>${activeBooksCount}</strong></div>
+          <div class="stat-card"><span>মোট PDF অর্ডার</span><strong>${reqs.length}</strong></div>
+          <div class="stat-card"><span>নিবন্ধিত পাঠক</span><strong>${users.length}</strong></div>
+        </div>
+
+        <div class="admin-grid">
+          <!-- Add New Book Form -->
+          <form class="card-box" id="add-book-form">
+            <h3>নতুন বই যোগ করুন</h3>
+            <label>লাইব্রেরি / ক্যাটাগরি ফোল্ডার
+              <select id="b-section" required>
+                ${Object.entries(SECTIONS).map(([k, s]) => `<option value="${k}">${esc(s.name)}</option>`).join("")}
+              </select>
+            </label>
+            <label>বইয়ের নাম *
+              <input id="b-title" required maxlength="120" placeholder="যেমন: হিমু সমগ্র">
+            </label>
+            <label>লেখকের নাম (ঐচ্ছিক)
+              <input id="b-author" maxlength="80" placeholder="যেমন: হুমায়ূন আহমেদ">
+            </label>
+            <label>প্রচ্ছদের ছবি আপলোড করুন (ফাইল)
+              <input id="b-file" type="file" accept="image/*">
+            </label>
+            <label>অথবা ছবির URL দিন (ঐচ্ছিক)
+              <input id="b-url" type="url" placeholder="https://example.com/cover.jpg">
+            </label>
+            <div id="cover-preview-wrap" style="display:none;margin-bottom:12px;">
+              <span style="font-size:0.85rem;color:var(--muted);display:block;margin-bottom:4px;">প্রচ্ছদ প্রিভিউ:</span>
+              <img id="cover-preview" src="" alt="প্রিভিউ" style="width:90px;height:120px;object-fit:cover;border-radius:8px;border:1px solid var(--border);">
+            </div>
+            <label>PDF / Google Drive লিংক (ঐচ্ছিক)
+              <input id="b-pdf" type="url" placeholder="https://drive.google.com/...">
+            </label>
+            <label class="checkbox-row">
+              <input id="b-featured" type="checkbox">
+              <span>হাইলাইটেড / বেস্ট সেলিং (জনপ্রিয় বই সমগ্র-তে দেখান)</span>
+            </label>
+            <button type="submit" id="add-draft-btn" class="btn btn-full">তালিকায় যোগ করুন (খসড়া)</button>
+            <p id="add-book-msg" class="form-msg"></p>
+          </form>
+
+          <!-- Orders & Existing Books -->
+          <div style="display:grid;gap:24px;">
+            <div class="card-box">
+              <h3>সাম্প্রতিক PDF অর্ডার (${reqs.length})</h3>
+              <div style="max-height:300px;overflow-y:auto;">
+                ${reqs.length ? reqs.map(r => `
+                  <div class="admin-list-item" style="flex-wrap:wrap;">
+                    <div style="min-width:0;flex:1 1 200px;">
+                      <strong>${esc(r.name)}</strong> (${esc(r.gmail)})<br>
+                      <small style="color:var(--muted);">বই: ${bookTitle(r.book_id)} • ${esc((r.payment_method || "bKash").toUpperCase())} • TrxID: ${esc(r.trx_id || "-")}</small>
+                    </div>
+                    <select class="admin-status-select" data-status-id="${esc(r.id)}" aria-label="অর্ডার স্ট্যাটাস">
+                      <option value="pending" ${(!r.status || r.status === "pending") ? "selected" : ""}>⏳ Pending (যাচাই চলছে)</option>
+                      <option value="verified" ${r.status === "verified" ? "selected" : ""}>✓ Verified (পেমেন্ট যাচাই সম্পন্ন)</option>
+                      <option value="done" ${r.status === "done" ? "selected" : ""}>✅ PDF Access Sent</option>
+                    </select>
+                  </div>
+                `).join("") : `<p style="color:var(--muted);margin:0;">এখনো কোনো PDF অর্ডার আসেনি।</p>`}
+              </div>
+            </div>
+
+            <div class="card-box">
+              <h3>বিদ্যমান সব বই (${activeBooksCount})</h3>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+                <input id="admin-book-search" type="search" placeholder="🔍 বই বা লেখক খুঁজুন..." style="flex:1 1 180px;margin:0;">
+                <select id="admin-book-cat" style="width:auto;min-width:160px;margin:0;">
+                  <option value="all">সব ক্যাটাগরি</option>
+                  ${Object.entries(SECTIONS).map(([k, s]) => `<option value="${k}">${esc(s.name)}</option>`).join("")}
+                </select>
+              </div>
+              <div id="admin-books-list" style="max-height:420px;overflow-y:auto;"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card-box" style="margin-top:24px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
+          <span>${dirty ? `মোট ${pCount}টি পরিবর্তন সেভ করার জন্য অপেক্ষমাণ।` : "সব পরিবর্তন সংরক্ষিত।"}</span>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            ${dirty ? `<button type="button" id="discard-btn-bottom" class="btn btn-sm btn-danger">বাতিল করুন</button>` : ""}
+            <button type="button" id="save-all-btn-bottom" class="btn ${dirty ? 'btn-yellow' : ''}" ${dirty ? "" : "disabled style='opacity:0.6;cursor:not-allowed;'"}>💾 সেভ করুন</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.getElementById("admin-logout-btn").addEventListener("click", () => {
+      resetDraftState();
+      setLoggedIn(false);
+      renderLogin();
+    });
+
+    const bindSave = id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener("click", commitChanges);
+    };
+    const bindDiscard = id => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener("click", () => {
+          resetDraftState();
+          lastSavedMsg = "";
+          renderDashboard();
+        });
+      }
+    };
+    bindSave("save-all-btn-top");
+    bindSave("save-all-btn-bottom");
+    bindDiscard("discard-btn-top");
+    bindDiscard("discard-btn-bottom");
+
+    const fileInput = document.getElementById("b-file");
+    const urlInput = document.getElementById("b-url");
+    const previewWrap = document.getElementById("cover-preview-wrap");
+    const previewImg = document.getElementById("cover-preview");
+    let uploadedBlob = null;
+    let uploadedDataUrl = "";
+
+    fileInput.addEventListener("change", async () => {
+      const f = fileInput.files[0];
+      if (!f) return;
+      const res = await shrinkImage(f);
+      uploadedBlob = res.blob;
+      uploadedDataUrl = res.url;
+      previewImg.src = uploadedDataUrl;
+      previewWrap.style.display = "block";
+    });
+
+    urlInput.addEventListener("input", () => {
+      if (!uploadedDataUrl && urlInput.value.trim()) {
+        previewImg.src = urlInput.value.trim();
+        previewWrap.style.display = "block";
+      }
+    });
+
+    document.getElementById("add-book-form").addEventListener("submit", e => {
+      e.preventDefault();
+      const title = document.getElementById("b-title").value.trim();
+      const author = document.getElementById("b-author").value.trim();
+      const section = document.getElementById("b-section").value;
+      const pdfLink = document.getElementById("b-pdf").value.trim();
+      const isFeatured = document.getElementById("b-featured").checked;
+      const urlVal = urlInput.value.trim();
+      const finalCover = uploadedDataUrl || urlVal || makeCoverSvg(title, author || "২০ টাকার লাইব্রেরি", "#5b1fb5", "#17175c");
+      const newId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
+
+      const bookObj = {
+        id: newId,
+        section,
+        name: title,
+        author: author || "২০ টাকার লাইব্রেরি",
+        pdf_link: pdfLink,
+        can_sell: true,
+        featured: isFeatured
+      };
+
+      draftAdds.unshift({
+        ...bookObj,
+        cover: finalCover,
+        book: bookObj,
+        blob: uploadedBlob,
+        coverUrl: finalCover
+      });
+      lastSavedMsg = "";
+      renderDashboard();
+      const msg = document.getElementById("add-book-msg");
+      if (msg) {
+        msg.className = "form-msg ok";
+        msg.textContent = "খসড়া তালিকায় যোগ হয়েছে! লাইভ করতে 'সেভ করুন' চাপুন।";
+      }
+    });
+
+    adminApp.querySelectorAll("[data-status-id]").forEach(sel => {
+      sel.addEventListener("change", () => {
+        draftOrderStatuses[sel.dataset.statusId] = sel.value;
+        lastSavedMsg = "";
+        renderDashboard();
+      });
+    });
+
+    function getThumb(b) {
+      return b.cover || makeCoverSvg(b.name, b.author || "২০ টাকার লাইব্রেরি", "#5b1fb5", "#17175c");
+    }
+
+    function renderAdminBooksList() {
+      const listEl = document.getElementById("admin-books-list");
+      const q = (document.getElementById("admin-book-search")?.value || "").trim().toLowerCase();
+      const cat = document.getElementById("admin-book-cat")?.value || "all";
+      const filtered = books.filter(b => {
+        const matchCat = cat === "all" || b.section === cat;
+        const matchQ = !q || (b.name || "").toLowerCase().includes(q) || (b.author || "").toLowerCase().includes(q);
+        return matchCat && matchQ;
+      });
+      const slice = filtered.slice(0, 50);
+
+      listEl.innerHTML = slice.length ? slice.map(b => `
+        <div class="admin-list-item" style="flex-wrap:wrap;opacity:${b._pendingDelete ? '0.55' : '1'};background:${b._pendingDelete ? '#fef3f2' : 'transparent'};">
+          <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1 1 200px;">
+            <img class="admin-book-thumb" src="${esc(getThumb(b))}" alt="">
+            <div style="min-width:0;">
+              <strong style="text-decoration:${b._pendingDelete ? 'line-through' : 'none'};">${esc(b.name)}</strong>
+              ${b.featured && !b._pendingDelete ? '<span class="badge-done" style="font-size:0.72rem;">★ হাইলাইটেড</span>' : ''}
+              ${b._pendingDelete ? '<span class="badge-pending" style="font-size:0.72rem;">মুছে ফেলা হবে</span>' : ''}
+              <br>
+              <small style="color:var(--muted);">${esc(SECTIONS[b.section]?.name || b.section)}${b.author ? " • " + esc(b.author) : ""}</small>
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap;align-items:center;">
+            ${b._pendingDelete ? `
+              <button type="button" class="btn btn-sm btn-yellow" data-undo-id="${esc(b.id)}">↩ বাতিল / Undo</button>
+            ` : `
+              <label class="checkbox-row" style="margin:0;padding:4px 8px;border:1px solid var(--border);border-radius:8px;font-size:0.82rem;background:${b.featured ? '#ecfdf3' : '#fff'};">
+                <input type="checkbox" data-feat-id="${esc(b.id)}" ${b.featured ? "checked" : ""}>
+                <span>হাইলাইটেড</span>
+              </label>
+              <button type="button" class="btn btn-sm" data-cover-id="${esc(b.id)}">প্রচ্ছদ</button>
+              <button type="button" class="btn btn-sm btn-yellow" data-view-id="${esc(b.id)}">দেখুন</button>
+              <button type="button" class="btn btn-sm btn-danger" data-del-id="${esc(b.id)}">মুছুন</button>
+            `}
+          </div>
+        </div>
+      `).join("") + (filtered.length > 50 ? `<p style="color:var(--muted);font-size:0.85rem;text-align:center;">আরও ${filtered.length - 50}টি বই আছে — খুঁজতে উপরের সার্চ বক্স ব্যবহার করুন।</p>` : "") : `<p style="color:var(--muted);">কোনো বই পাওয়া যায়নি।</p>`;
+
+      listEl.querySelectorAll("[data-feat-id]").forEach(chk => {
+        chk.addEventListener("change", () => {
+          draftFeatured[chk.dataset.featId] = chk.checked;
+          lastSavedMsg = "";
+          renderDashboard();
+        });
+      });
+
+      listEl.querySelectorAll("[data-del-id]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const id = btn.dataset.delId;
+          const idx = draftAdds.findIndex(x => x.id === id);
+          if (idx !== -1) {
+            draftAdds.splice(idx, 1);
+          } else {
+            draftDeletes.add(id);
+          }
+          lastSavedMsg = "";
+          renderDashboard();
+        });
+      });
+
+      listEl.querySelectorAll("[data-undo-id]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          draftDeletes.delete(btn.dataset.undoId);
+          lastSavedMsg = "";
+          renderDashboard();
+        });
+      });
+
+      listEl.querySelectorAll("[data-cover-id]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const b = books.find(x => x.id === btn.dataset.coverId);
+          if (!b) return;
+          let newBlob = null;
+          let newUrl = "";
+          dlg.innerHTML = `
+            <div class="modal-head">
+              <h2>প্রচ্ছদ আপলোড / পরিবর্তন</h2>
+              <button type="button" class="modal-close" id="cov-close">✕</button>
+            </div>
+            <div class="modal-body">
+              <p style="margin-top:0;"><strong>বই:</strong> ${esc(b.name)}</p>
+              <label>নতুন প্রচ্ছদের ছবি (ফাইল)
+                <input id="cov-file" type="file" accept="image/*">
+              </label>
+              <label>অথবা ছবির URL দিন
+                <input id="cov-url" type="url" placeholder="https://example.com/cover.jpg">
+              </label>
+              <img id="cov-prev" src="${esc(getThumb(b))}" alt="" style="width:110px;height:150px;object-fit:cover;border-radius:8px;margin:8px auto 14px;">
+              <button type="button" id="cov-save" class="btn btn-full">খসড়ায় যোগ করুন</button>
+            </div>
+          `;
+          document.getElementById("cov-close").addEventListener("click", () => dlg.close());
+          document.getElementById("cov-file").addEventListener("change", async e => {
+            const f = e.target.files[0];
+            if (!f) return;
+            const res = await shrinkImage(f);
+            newBlob = res.blob;
+            newUrl = res.url;
+            document.getElementById("cov-prev").src = newUrl;
+          });
+          document.getElementById("cov-url").addEventListener("input", e => {
+            if (!newUrl && e.target.value.trim()) {
+              document.getElementById("cov-prev").src = e.target.value.trim();
+            }
+          });
+          document.getElementById("cov-save").addEventListener("click", () => {
+            const finalUrl = newUrl || document.getElementById("cov-url").value.trim();
+            if (!finalUrl) return;
+            draftCovers[b.id] = { blob: newBlob, url: finalUrl };
+            lastSavedMsg = "";
+            dlg.close();
+            renderDashboard();
+          });
+          dlg.showModal();
+        });
+      });
+
+      listEl.querySelectorAll("[data-view-id]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const b = books.find(x => x.id === btn.dataset.viewId);
+          if (!b) return;
+          dlg.innerHTML = `
+            <div class="modal-head">
+              <h2>${esc(b.name)}</h2>
+              <button type="button" class="modal-close" id="view-close">✕</button>
+            </div>
+            <div class="modal-body" style="text-align:center;">
+              <img src="${esc(getThumb(b))}" alt="" style="width:160px;height:220px;object-fit:cover;border-radius:10px;margin:0 auto 12px;">
+              <p><strong>ক্যাটাগরি:</strong> ${esc(SECTIONS[b.section]?.name || b.section)}</p>
+              <p><strong>লেখক:</strong> ${esc(b.author || "২০ টাকার লাইব্রেরি")}</p>
+              ${b.pdf_link ? `<p><a href="${esc(b.pdf_link)}" target="_blank" rel="noopener" class="btn btn-sm">PDF লিংক খুলুন ↗</a></p>` : ""}
+            </div>
+          `;
+          document.getElementById("view-close").addEventListener("click", () => dlg.close());
+          dlg.showModal();
+        });
+      });
+    }
+
+    document.getElementById("admin-book-search").addEventListener("input", renderAdminBooksList);
+    document.getElementById("admin-book-cat").addEventListener("change", renderAdminBooksList);
+    renderAdminBooksList();
+  }
+
+  if (isLoggedIn()) {
+    loadAndRender();
+  } else {
+    renderLogin();
+  }
+})();
