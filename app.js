@@ -222,7 +222,7 @@
     profileSec.hidden = false;
     profileSec.style.display = "block";
     const reqs = await store.reqs();
-    const myOrders = reqs.filter(r => (r.gmail || "").trim().toLowerCase() === user.email.trim().toLowerCase());
+    const myOrders = store.getUserOrders(user, reqs);
 
     container.className = "user-dashboard";
     container.innerHTML = `
