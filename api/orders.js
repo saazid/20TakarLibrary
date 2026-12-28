@@ -242,15 +242,20 @@ module.exports = async function handler(req, res) {
       const body = parseBody(req);
       if (!body) return res.status(400).json({ ok: false, error: "Invalid JSON payload" });
 
-      const order = normalizeOrder({ ...body, status: "pending" });
+      const rawMethod = String(body.payment_method || body.paymentMethod || "").trim().toLowerCase();
+      if (rawMethod !== "bkash" && rawMethod !== "nagad") {
+        return res.status(400).json({ ok: false, error: "অনুগ্রহ করে পেমেন্ট মাধ্যম (bKash বা Nagad) নির্বাচন করুন।" });
+      }
+
+      const order = normalizeOrder({ ...body, payment_method: rawMethod, status: "pending" });
       if (!order.customerName || order.customerName.length < 2) {
-        return res.status(400).json({ ok: false, error: "সঠিক নাম লিখুন।" });
+        return res.status(400).json({ ok: false, error: "অনুগ্রহ করে আপনার সঠিক নাম লিখুন।" });
       }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(order.email)) {
-        return res.status(400).json({ ok: false, error: "সঠিক Gmail ঠিকানা দিন।" });
+        return res.status(400).json({ ok: false, error: "অনুগ্রহ করে সঠিক ইমেইল (Gmail) ঠিকানা লিখুন।" });
       }
       if (!order.trxId || order.trxId.length < 4) {
-        return res.status(400).json({ ok: false, error: "সঠিক Transaction ID (TrxID) দিন।" });
+        return res.status(400).json({ ok: false, error: "অনুগ্রহ করে সঠিক ট্রানজ্যাকশন আইডি (TrxID) লিখুন।" });
       }
 
       const orders = await readAllOrders(backend);

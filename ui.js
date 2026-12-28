@@ -413,21 +413,21 @@
           </div>
         </div>
 
-        <form id="buy-form">
-          <label>আপনার পূর্ণ নাম
-            <input id="buy-name" required maxlength="80" value="${esc(user ? user.name : "")}" placeholder="আপনার নাম লিখুন">
+        <form id="buy-form" novalidate>
+          <label>আপনার পূর্ণ নাম <span class="req-star" aria-hidden="true">*</span>
+            <input id="buy-name" required aria-required="true" maxlength="80" value="${esc(user ? user.name : "")}" placeholder="আপনার নাম লিখুন">
           </label>
-          <label>Gmail ঠিকানা (যেই ইমেইলে PDF পাবেন)
-            <input id="buy-gmail" type="email" required value="${esc(user ? user.email : "")}" placeholder="yourname@gmail.com">
+          <label>Gmail ঠিকানা (যেই ইমেইলে PDF পাবেন) <span class="req-star" aria-hidden="true">*</span>
+            <input id="buy-gmail" type="email" required aria-required="true" value="${esc(user ? user.email : "")}" placeholder="yourname@gmail.com">
           </label>
-          <label>ফোন নম্বর (ঐচ্ছিক)
+          <label>ফোন নম্বর <span class="opt-tag">(ঐচ্ছিক)</span>
             <input id="buy-phone" type="tel" maxlength="20" value="${esc(user ? (user.phone || "") : "")}" placeholder="01XXXXXXXXX">
           </label>
 
-          <div class="pay-label">পেমেন্ট মাধ্যম নির্বাচন করুন</div>
+          <div class="pay-label">পেমেন্ট মাধ্যম নির্বাচন করুন <span class="req-star" aria-hidden="true">*</span></div>
           <div class="pay-methods">
             <label class="pay-option selected-bkash" id="opt-bkash">
-              <input type="radio" name="pay_method" value="bkash" checked>
+              <input type="radio" name="pay_method" value="bkash" required checked>
               <img src="assets/bkash.png" alt="bKash" class="pay-logo">
               <div class="pay-wordmark">
                 <strong class="bkash-text">bKash</strong>
@@ -435,7 +435,7 @@
               </div>
             </label>
             <label class="pay-option" id="opt-nagad">
-              <input type="radio" name="pay_method" value="nagad">
+              <input type="radio" name="pay_method" value="nagad" required>
               <img src="assets/nagad.png" alt="Nagad" class="pay-logo">
               <div class="pay-wordmark">
                 <strong class="nagad-text">Nagad</strong>
@@ -453,31 +453,70 @@
             </div>
           </div>
 
-          <label>Transaction ID (TrxID) অথবা যে নম্বর থেকে টাকা পাঠিয়েছেন
-            <input id="buy-trx" required maxlength="60" placeholder="যেমন: 9K7A2X5M1Q অথবা 017XXXXXXXX">
+          <label>ট্রানজ্যাকশন আইডি (TrxID) অথবা যে নম্বর থেকে টাকা পাঠিয়েছেন <span class="req-star" aria-hidden="true">*</span>
+            <input id="buy-trx" required aria-required="true" maxlength="60" placeholder="যেমন: 9K7A2X5M1Q অথবা 017XXXXXXXX" autocomplete="off">
           </label>
         </form>
       </div>
       <div class="modal-footer" id="buy-modal-footer">
         <p id="buy-err" class="form-msg"></p>
-        <button type="submit" form="buy-form" id="buy-submit-btn" class="btn btn-full">অর্ডার কনফার্ম করুন</button>
+        <button type="submit" form="buy-form" id="buy-submit-btn" class="btn btn-full" disabled aria-disabled="true">অর্ডার কনফার্ম করুন</button>
       </div>
     `;
 
     document.getElementById("dlg-close").addEventListener("click", () => dlg.close());
 
+    const nameInput = document.getElementById("buy-name");
+    const gmailInput = document.getElementById("buy-gmail");
+    const trxInput = document.getElementById("buy-trx");
+    const errEl = document.getElementById("buy-err");
+    const submitBtn = document.getElementById("buy-submit-btn");
     const optBkash = document.getElementById("opt-bkash");
     const optNagad = document.getElementById("opt-nagad");
     const methodLabel = document.getElementById("method-label");
+    const payRadios = Array.from(dlg.querySelectorAll('input[name="pay_method"]'));
+    const EMAIL_RX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-    dlg.querySelectorAll('input[name="pay_method"]').forEach(radio => {
+    function getCheckedPayMethod() {
+      const checked = payRadios.find(r => r.checked);
+      return checked && (checked.value === "bkash" || checked.value === "nagad") ? checked.value : "";
+    }
+
+    function isOrderFormValid() {
+      const name = (nameInput.value || "").trim();
+      const gmail = (gmailInput.value || "").trim();
+      const method = getCheckedPayMethod();
+      const trxId = (trxInput.value || "").trim();
+      return name.length >= 2 && EMAIL_RX.test(gmail) && Boolean(method) && trxId.length >= 4;
+    }
+
+    function updateOrderSubmitState() {
+      const valid = isOrderFormValid();
+      if (submitBtn && submitBtn.textContent !== "অর্ডার জমা হচ্ছে...") {
+        submitBtn.disabled = !valid;
+        submitBtn.setAttribute("aria-disabled", String(!valid));
+      }
+      if (valid && errEl && errEl.classList.contains("err")) {
+        errEl.textContent = "";
+        errEl.className = "form-msg";
+      }
+    }
+
+    payRadios.forEach(radio => {
       radio.addEventListener("change", () => {
-        selectedMethod = radio.value;
+        selectedMethod = getCheckedPayMethod() || selectedMethod;
         optBkash.classList.toggle("selected-bkash", selectedMethod === "bkash");
         optNagad.classList.toggle("selected-nagad", selectedMethod === "nagad");
         methodLabel.textContent = selectedMethod === "bkash" ? "bKash" : "Nagad";
+        updateOrderSubmitState();
       });
     });
+
+    [nameInput, gmailInput, trxInput].forEach(el => {
+      el.addEventListener("input", updateOrderSubmitState);
+      el.addEventListener("change", updateOrderSubmitState);
+    });
+    updateOrderSubmitState();
 
     const copyBtn = document.getElementById("copy-num-btn");
     copyBtn.addEventListener("click", async () => {
@@ -492,32 +531,46 @@
 
     document.getElementById("buy-form").addEventListener("submit", async ev => {
       ev.preventDefault();
-      const name = document.getElementById("buy-name").value.trim();
-      const gmail = document.getElementById("buy-gmail").value.trim().toLowerCase();
+      const name = (nameInput.value || "").trim();
+      const gmail = (gmailInput.value || "").trim().toLowerCase();
       const phone = (document.getElementById("buy-phone")?.value || "").trim();
-      const trxId = document.getElementById("buy-trx").value.trim();
-      const errEl = document.getElementById("buy-err");
-      const submitBtn = document.getElementById("buy-submit-btn");
+      const method = getCheckedPayMethod();
+      const trxId = (trxInput.value || "").trim();
 
       errEl.textContent = "";
+      errEl.className = "form-msg";
       if (!name || name.length < 2) {
         errEl.className = "form-msg err";
         errEl.textContent = "অনুগ্রহ করে আপনার সঠিক নাম লিখুন।";
+        nameInput.focus();
+        updateOrderSubmitState();
         return;
       }
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(gmail)) {
+      if (!EMAIL_RX.test(gmail)) {
         errEl.className = "form-msg err";
-        errEl.textContent = "সঠিক Gmail ঠিকানা দিন।";
+        errEl.textContent = "অনুগ্রহ করে সঠিক ইমেইল (Gmail) ঠিকানা লিখুন।";
+        gmailInput.focus();
+        updateOrderSubmitState();
+        return;
+      }
+      if (!method) {
+        errEl.className = "form-msg err";
+        errEl.textContent = "অনুগ্রহ করে পেমেন্ট মাধ্যম (bKash বা Nagad) নির্বাচন করুন।";
+        updateOrderSubmitState();
         return;
       }
       if (!trxId || trxId.length < 4) {
         errEl.className = "form-msg err";
-        errEl.textContent = "সঠিক Transaction ID (TrxID) বা প্রেরক নম্বর দিন।";
+        errEl.textContent = "অনুগ্রহ করে সঠিক ট্রানজ্যাকশন আইডি (TrxID) লিখুন।";
+        trxInput.focus();
+        updateOrderSubmitState();
         return;
       }
+      selectedMethod = method;
 
       if (submitBtn) {
         submitBtn.disabled = true;
+        submitBtn.setAttribute("aria-disabled", "true");
         submitBtn.textContent = "অর্ডার জমা হচ্ছে...";
       }
 
@@ -566,8 +619,8 @@
         }
       } catch {
         if (submitBtn) {
-          submitBtn.disabled = false;
           submitBtn.textContent = "অর্ডার কনফার্ম করুন";
+          updateOrderSubmitState();
         }
         errEl.className = "form-msg err";
         errEl.textContent = "অর্ডার পাঠানো যায়নি। আবার চেষ্টা করুন।";

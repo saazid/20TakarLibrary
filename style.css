@@ -250,6 +250,36 @@ a {
   background: #b42318;
 }
 
+.btn:disabled,
+.btn[aria-disabled="true"] {
+  background: #cbd5e1;
+  color: #64748b;
+  box-shadow: none;
+  cursor: not-allowed;
+  opacity: 0.82;
+  transform: none;
+}
+
+.btn:disabled:hover,
+.btn[aria-disabled="true"]:hover {
+  background: #cbd5e1;
+  color: #64748b;
+  box-shadow: none;
+  transform: none;
+}
+
+.req-star {
+  color: #dc2626;
+  font-weight: 700;
+  margin-left: 2px;
+}
+
+.opt-tag {
+  color: #64748b;
+  font-weight: 500;
+  font-size: 0.85em;
+}
+
 /* Hero Banner */
 .hero {
   background: linear-gradient(135deg, #4b159c 0%, #5b1fb5 52%, #17175c 100%);
