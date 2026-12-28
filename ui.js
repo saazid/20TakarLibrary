@@ -123,6 +123,81 @@
     if (mobileProfileLink) mobileProfileLink.addEventListener("click", handleProfileClick);
   }
 
+  function bindModalViewportLock(dlg) {
+    if (!dlg) return;
+    if (typeof dlg._cleanupViewportLock === "function") {
+      dlg._cleanupViewportLock();
+    }
+
+    const html = document.documentElement;
+    const body = document.body;
+    html.classList.add("modal-open");
+    body.classList.add("modal-open");
+
+    const syncViewport = () => {
+      if (!dlg.open) return;
+      const vv = window.visualViewport;
+      if (vv) {
+        const avail = Math.max(240, Math.floor(vv.height - 24));
+        const maxH = Math.min(avail, Math.floor(window.innerHeight * 0.88) || avail);
+        dlg.style.maxHeight = (vv.height < window.innerHeight - 60 ? avail : maxH) + "px";
+        dlg.style.marginTop = Math.max(12, Math.floor(vv.offsetTop + 12)) + "px";
+        dlg.style.marginBottom = "auto";
+        if (vv.height >= window.innerHeight - 60) {
+          dlg.style.marginTop = "auto";
+          dlg.style.marginBottom = "auto";
+        }
+      } else {
+        dlg.style.maxHeight = "88dvh";
+        dlg.style.marginTop = "auto";
+        dlg.style.marginBottom = "auto";
+      }
+    };
+
+    const onFocusIn = e => {
+      const target = e.target;
+      if (!target || !target.closest || !target.closest(".modal-body")) return;
+      if (target.matches("input, select, textarea")) {
+        setTimeout(() => {
+          if (!dlg.open) return;
+          syncViewport();
+          try {
+            target.scrollIntoView({ block: "nearest", behavior: "smooth" });
+          } catch {}
+        }, 220);
+      }
+    };
+
+    const onClose = () => {
+      if (typeof dlg._cleanupViewportLock === "function") {
+        dlg._cleanupViewportLock();
+      }
+    };
+
+    dlg._cleanupViewportLock = () => {
+      html.classList.remove("modal-open");
+      body.classList.remove("modal-open");
+      dlg.style.maxHeight = "";
+      dlg.style.marginTop = "";
+      dlg.style.marginBottom = "";
+      if (window.visualViewport) {
+        window.visualViewport.removeEventListener("resize", syncViewport);
+        window.visualViewport.removeEventListener("scroll", syncViewport);
+      }
+      dlg.removeEventListener("focusin", onFocusIn);
+      dlg.removeEventListener("close", onClose);
+      dlg._cleanupViewportLock = null;
+    };
+
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", syncViewport);
+      window.visualViewport.addEventListener("scroll", syncViewport);
+    }
+    dlg.addEventListener("focusin", onFocusIn);
+    dlg.addEventListener("close", onClose);
+    syncViewport();
+  }
+
   function openAuthModal(onAuthSuccess) {
     const dlg = document.getElementById("dlg");
     if (!dlg) return;
@@ -268,6 +343,7 @@
     });
 
     dlg.showModal();
+    bindModalViewportLock(dlg);
   }
 
   const SECTION_GRADIENTS = {
@@ -499,6 +575,7 @@
     });
 
     dlg.showModal();
+    bindModalViewportLock(dlg);
   }
 
   function formatRemaining12h(createdAt) {
