@@ -58,6 +58,7 @@
   let draftDeletes = new Set();
   let draftCovers = {};
   let draftFeatured = {};
+  let draftHighlightOrder = null;
   let draftOrderStatuses = {};
   let draftOrderDeletes = new Set();
   let draftUserDeletes = new Set();
@@ -103,6 +104,7 @@
       draftDeletes.size > 0 ||
       Object.keys(draftCovers).length > 0 ||
       Object.keys(draftFeatured).length > 0 ||
+      draftHighlightOrder !== null ||
       Object.keys(draftOrderStatuses).length > 0 ||
       draftOrderDeletes.size > 0 ||
       draftUserDeletes.size > 0
@@ -115,6 +117,7 @@
       draftDeletes.size +
       Object.keys(draftCovers).length +
       Object.keys(draftFeatured).length +
+      (draftHighlightOrder !== null ? 1 : 0) +
       Object.keys(draftOrderStatuses).length +
       draftOrderDeletes.size +
       draftUserDeletes.size
@@ -126,6 +129,7 @@
     draftDeletes = new Set();
     draftCovers = {};
     draftFeatured = {};
+    draftHighlightOrder = null;
     draftOrderStatuses = {};
     draftOrderDeletes = new Set();
     draftUserDeletes = new Set();
@@ -234,8 +238,13 @@
       await store.toggleFeatured(id, feat);
       featPayload[id] = feat;
     }
-    if (Object.keys(coversPayload).length || Object.keys(featPayload).length) {
-      await store.syncOverridesToServer(adminSessionToken, coversPayload, featPayload);
+    let orderPayload = null;
+    if (draftHighlightOrder !== null) {
+      orderPayload = draftHighlightOrder.slice();
+      store.saveHighlightOrder(orderPayload);
+    }
+    if (Object.keys(coversPayload).length || Object.keys(featPayload).length || orderPayload !== null) {
+      await store.syncOverridesToServer(adminSessionToken, coversPayload, featPayload, orderPayload);
     }
     if (Object.keys(draftOrderStatuses).length) {
       const validUpdates = {};
@@ -622,15 +631,15 @@
         const uOrders = store.getUserOrders(u, reqs);
         const createdStr = u.created_at ? new Date(u.created_at).toLocaleDateString("bn-BD") : "-";
         return `
-          <div class="admin-list-item user-profile-row" data-user-id="${esc(u.id)}" style="cursor:pointer;flex-wrap:wrap;">
-            <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1 1 220px;">
-              <div class="user-avatar" style="width:40px;height:40px;font-size:1.1rem;">${esc((u.name || "U").charAt(0))}</div>
-              <div style="min-width:0;">
+          <div class="admin-list-item user-profile-row" data-user-id="${esc(u.id)}">
+            <div class="user-profile-info">
+              <div class="user-avatar" style="width:40px;height:40px;font-size:1.1rem;flex-shrink:0;">${esc((u.name || "U").charAt(0))}</div>
+              <div class="user-profile-meta">
                 <strong>${esc(u.name)}</strong><br>
-                <small style="color:var(--muted);word-break:break-word;">📧 ${esc(u.email)} • 📱 ${esc(u.phone || "নেই")} • যোগদান: ${esc(createdStr)}</small>
+                <small>📧 ${esc(u.email)} • 📱 ${esc(u.phone || "নেই")} • যোগদান: ${esc(createdStr)}</small>
               </div>
             </div>
-            <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;flex-wrap:wrap;">
+            <div class="user-profile-actions">
               <span class="badge-done">মোট অর্ডার: ${uOrders.length}টি</span>
               <button type="button" class="btn btn-sm btn-yellow" data-user-view="${esc(u.id)}">বিস্তারিত →</button>
               <button type="button" class="btn-act btn-act-delete" data-user-del="${esc(u.id)}">🗑 রিমুভ করুন</button>
@@ -782,24 +791,53 @@
       return b.cover || makeCoverSvg(b.name, b.author || "২০ টাকার লাইব্রেরি", "#5b1fb5", "#17175c");
     }
 
+    function getOrderedHighlightedBooks() {
+      const allHl = books.filter(b => Boolean(b.featured) && !b._pendingDelete);
+      const order = draftHighlightOrder !== null ? draftHighlightOrder : store.getHighlightOrder();
+      return store.sortHighlighted(allHl, order);
+    }
+
+    function applyHighlightOrderMove(orderedIds, fromIdx, toIdx) {
+      if (fromIdx < 0 || toIdx < 0 || fromIdx >= orderedIds.length || toIdx >= orderedIds.length || fromIdx === toIdx) return;
+      const next = orderedIds.slice();
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      draftHighlightOrder = next;
+      lastSavedMsg = "";
+      renderDashboard();
+    }
+
     function renderAdminBooksList() {
       const listEl = document.getElementById("admin-books-list");
       const q = bookSearch.trim().toLowerCase();
       const cat = bookCatFilter;
-      const filtered = books.filter(b => {
-        const matchCat =
-          cat === "all" ||
-          (cat === "featured" ? Boolean(b.featured) : b.section === cat);
-        const matchQ = !q || (b.name || "").toLowerCase().includes(q) || (b.author || "").toLowerCase().includes(q);
-        return matchCat && matchQ;
-      });
-      const slice = filtered.slice(0, 50);
+      const isHighlightMode = cat === "featured";
+      const baseFiltered = isHighlightMode
+        ? getOrderedHighlightedBooks().filter(b => !q || (b.name || "").toLowerCase().includes(q) || (b.author || "").toLowerCase().includes(q))
+        : books.filter(b => {
+            const matchCat = cat === "all" || b.section === cat;
+            const matchQ = !q || (b.name || "").toLowerCase().includes(q) || (b.author || "").toLowerCase().includes(q);
+            return matchCat && matchQ;
+          });
+      const slice = isHighlightMode ? baseFiltered : baseFiltered.slice(0, 50);
+      const canReorder = isHighlightMode && !q && slice.length > 1;
+      const fullHlIds = isHighlightMode ? getOrderedHighlightedBooks().map(b => b.id) : [];
 
-      listEl.innerHTML = slice.length ? slice.map(b => `
-        <div class="admin-list-item" style="flex-wrap:wrap;opacity:${b._pendingDelete ? '0.55' : '1'};background:${b._pendingDelete ? '#fef3f2' : 'transparent'};">
-          <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1 1 200px;">
+      const hintHtml = isHighlightMode
+        ? `<div class="hl-hint-bar">⋮⋮ ড্র্যাগ করে অথবা <strong>↑ ↓</strong> বাটনে চাপ দিয়ে হাইলাইটেড বইয়ের সিরিয়াল পরিবর্তন করুন, তারপর উপরে <strong>“💾 সেভ করুন”</strong> চাপুন।${draftHighlightOrder !== null ? ' <span class="badge-pending">ক্রম পরিবর্তন অসংরক্ষিত</span>' : ''}</div>`
+        : "";
+
+      listEl.innerHTML = hintHtml + (slice.length ? slice.map((b, idx) => `
+        <div class="admin-list-item admin-book-row ${isHighlightMode ? "hl-row" : ""}"
+             ${canReorder ? `draggable="true" data-hl-id="${esc(b.id)}" data-hl-idx="${idx}"` : ""}
+             style="opacity:${b._pendingDelete ? '0.55' : '1'};background:${b._pendingDelete ? '#fef3f2' : ''};">
+          <div class="admin-book-info">
+            ${isHighlightMode ? `
+              <span class="hl-serial-badge" title="সিরিয়াল নম্বর">#${idx + 1}</span>
+              ${canReorder ? '<span class="hl-drag-handle" title="ড্র্যাগ করে ক্রম পরিবর্তন করুন" aria-label="ড্র্যাগ হ্যান্ডেল">⋮⋮</span>' : ''}
+            ` : ''}
             <img class="admin-book-thumb" src="${esc(getThumb(b))}" alt="">
-            <div style="min-width:0;">
+            <div class="admin-book-meta">
               <strong style="text-decoration:${b._pendingDelete ? 'line-through' : 'none'};">${esc(b.name)}</strong>
               ${b.featured && !b._pendingDelete ? '<span class="badge-done" style="font-size:0.72rem;">★ হাইলাইটেড</span>' : ''}
               ${b._pendingDelete ? '<span class="badge-pending" style="font-size:0.72rem;">মুছে ফেলা হবে</span>' : ''}
@@ -807,11 +845,17 @@
               <small style="color:var(--muted);">${esc(SECTIONS[b.section]?.name || b.section)}${b.author ? " • " + esc(b.author) : ""}</small>
             </div>
           </div>
-          <div style="display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap;align-items:center;">
+          <div class="admin-book-actions">
+            ${canReorder ? `
+              <div class="hl-arrow-group">
+                <button type="button" class="hl-move-btn" data-hl-up="${esc(b.id)}" ${idx === 0 ? "disabled" : ""} title="উপরে নিন" aria-label="উপরে নিন">↑</button>
+                <button type="button" class="hl-move-btn" data-hl-down="${esc(b.id)}" ${idx === slice.length - 1 ? "disabled" : ""} title="নিচে নিন" aria-label="নিচে নিন">↓</button>
+              </div>
+            ` : ''}
             ${b._pendingDelete ? `
               <button type="button" class="btn btn-sm btn-yellow" data-undo-id="${esc(b.id)}">↩ বাতিল / Undo</button>
             ` : `
-              <label class="checkbox-row" style="margin:0;padding:4px 8px;border:1px solid var(--border);border-radius:8px;font-size:0.82rem;background:${b.featured ? '#ecfdf3' : '#fff'};">
+              <label class="checkbox-row admin-feat-chk" style="background:${b.featured ? '#ecfdf3' : '#fff'};">
                 <input type="checkbox" data-feat-id="${esc(b.id)}" ${b.featured ? "checked" : ""}>
                 <span>হাইলাইটেড</span>
               </label>
@@ -821,7 +865,61 @@
             `}
           </div>
         </div>
-      `).join("") + (filtered.length > 50 ? `<p style="color:var(--muted);font-size:0.85rem;text-align:center;">আরও ${filtered.length - 50}টি বই আছে — খুঁজতে উপরের সার্চ বক্স ব্যবহার করুন।</p>` : "") : `<p style="color:var(--muted);">কোনো বই পাওয়া যায়নি।</p>`;
+      `).join("") + (!isHighlightMode && baseFiltered.length > 50 ? `<p style="color:var(--muted);font-size:0.85rem;text-align:center;">আরও ${baseFiltered.length - 50}টি বই আছে — খুঁজতে উপরের সার্চ বক্স ব্যবহার করুন।</p>` : "") : `<p style="color:var(--muted);">কোনো বই পাওয়া যায়নি।</p>`);
+
+      if (canReorder) {
+        listEl.querySelectorAll("[data-hl-up]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const i = fullHlIds.indexOf(btn.dataset.hlUp);
+            if (i > 0) applyHighlightOrderMove(fullHlIds, i, i - 1);
+          });
+        });
+        listEl.querySelectorAll("[data-hl-down]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const i = fullHlIds.indexOf(btn.dataset.hlDown);
+            if (i >= 0 && i < fullHlIds.length - 1) applyHighlightOrderMove(fullHlIds, i, i + 1);
+          });
+        });
+
+        let dragFromIdx = null;
+        listEl.querySelectorAll(".hl-row[draggable='true']").forEach(row => {
+          row.addEventListener("dragstart", e => {
+            dragFromIdx = Number(row.dataset.hlIdx);
+            row.classList.add("dragging");
+            if (e.dataTransfer) {
+              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.setData("text/plain", String(dragFromIdx));
+            }
+          });
+          row.addEventListener("dragover", e => {
+            e.preventDefault();
+            if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+            listEl.querySelectorAll(".hl-row.drag-over").forEach(el => el.classList.remove("drag-over"));
+            if (Number(row.dataset.hlIdx) !== dragFromIdx) {
+              row.classList.add("drag-over");
+            }
+          });
+          row.addEventListener("dragleave", () => {
+            row.classList.remove("drag-over");
+          });
+          row.addEventListener("drop", e => {
+            e.preventDefault();
+            const toIdx = Number(row.dataset.hlIdx);
+            row.classList.remove("drag-over");
+            const fromIdx = dragFromIdx !== null ? dragFromIdx : Number(e.dataTransfer ? e.dataTransfer.getData("text/plain") : NaN);
+            if (!Number.isNaN(fromIdx) && fromIdx !== toIdx) {
+              applyHighlightOrderMove(fullHlIds, fromIdx, toIdx);
+            }
+          });
+          row.addEventListener("dragend", () => {
+            dragFromIdx = null;
+            listEl.querySelectorAll(".hl-row").forEach(el => {
+              el.classList.remove("dragging");
+              el.classList.remove("drag-over");
+            });
+          });
+        });
+      }
 
       listEl.querySelectorAll("[data-feat-id]").forEach(chk => {
         chk.addEventListener("change", () => {

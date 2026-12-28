@@ -204,6 +204,7 @@
     const mergedCovers = {};
     const mergedTitles = {};
     const mergedFeatured = {};
+    let mergedHighlightOrder = [];
     try {
       const [ovRes, cldRes] = await Promise.all([
         fetch("/api/book-overrides").catch(() => null),
@@ -221,14 +222,42 @@
         if (ovData && ovData.persistent) {
           Object.assign(mergedCovers, ovData.covers || {});
           Object.assign(mergedFeatured, ovData.featured || {});
+          if (Array.isArray(ovData.highlightOrder)) {
+            mergedHighlightOrder = ovData.highlightOrder.map(String);
+          }
         }
       }
-      if (Object.keys(mergedCovers).length || Object.keys(mergedTitles).length || Object.keys(mergedFeatured).length) {
-        remoteOverridesCache = { covers: mergedCovers, titles: mergedTitles, featured: mergedFeatured };
+      if (Object.keys(mergedCovers).length || Object.keys(mergedTitles).length || Object.keys(mergedFeatured).length || mergedHighlightOrder.length) {
+        remoteOverridesCache = {
+          covers: mergedCovers,
+          titles: mergedTitles,
+          featured: mergedFeatured,
+          highlightOrder: mergedHighlightOrder
+        };
         return remoteOverridesCache;
       }
     } catch {}
     return null;
+  }
+
+  function getActiveHighlightOrder() {
+    if (remoteOverridesCache && Array.isArray(remoteOverridesCache.highlightOrder) && remoteOverridesCache.highlightOrder.length) {
+      return remoteOverridesCache.highlightOrder;
+    }
+    const local = load("books_highlight_order");
+    return Array.isArray(local) ? local.map(String) : [];
+  }
+
+  function sortBooksByOrder(list, explicitOrder) {
+    const order = Array.isArray(explicitOrder) ? explicitOrder.map(String) : getActiveHighlightOrder();
+    if (!order.length) return list.slice();
+    const pos = new Map();
+    order.forEach((id, idx) => pos.set(String(id), idx));
+    return list.slice().sort((a, b) => {
+      const ia = pos.has(String(a.id)) ? pos.get(String(a.id)) : Number.MAX_SAFE_INTEGER;
+      const ib = pos.has(String(b.id)) ? pos.get(String(b.id)) : Number.MAX_SAFE_INTEGER;
+      return ia - ib;
+    });
   }
 
   function getMergedLocalBooks() {
@@ -324,16 +353,34 @@
       await fetchRemoteOverrides();
       return getMergedLocalBooks();
     },
-    async syncOverridesToServer(token, covers, featured) {
+    getHighlightOrder() {
+      return getActiveHighlightOrder();
+    },
+    saveHighlightOrder(ids) {
+      const clean = Array.isArray(ids) ? ids.map(String) : [];
+      save("books_highlight_order", clean);
+      if (remoteOverridesCache) {
+        remoteOverridesCache.highlightOrder = clean;
+      }
+      return clean;
+    },
+    sortHighlighted(list, explicitOrder) {
+      return sortBooksByOrder(list, explicitOrder);
+    },
+    async syncOverridesToServer(token, covers, featured, highlightOrder) {
       if (!token) return false;
       try {
+        const payload = { covers: covers || {}, featured: featured || {} };
+        if (Array.isArray(highlightOrder)) {
+          payload.highlightOrder = highlightOrder.map(String);
+        }
         const res = await fetch("/api/book-overrides", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             "Authorization": "Bearer " + token
           },
-          body: JSON.stringify({ covers: covers || {}, featured: featured || {} })
+          body: JSON.stringify(payload)
         });
         if (res.ok) {
           const data = await res.json();

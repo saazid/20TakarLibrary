@@ -41,7 +41,7 @@
       if (catCounts[b.section] !== undefined) catCounts[b.section]++;
     });
 
-    const popularBooks = allBooks.filter(b => Boolean(b.featured));
+    const popularBooks = store.sortHighlighted(allBooks.filter(b => Boolean(b.featured)));
 
     app.innerHTML = `
       <!-- 1. Clean Hero Banner (No contact strip) -->
