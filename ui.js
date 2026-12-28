@@ -147,7 +147,6 @@
           <label>🔑 পাসওয়ার্ড
             <input id="m-login-pass" type="password" required placeholder="আপনার পাসওয়ার্ড">
           </label>
-          <button type="submit" class="btn btn-yellow btn-full">লগইন করুন</button>
           <p id="m-login-msg" class="form-msg"></p>
         </form>
 
@@ -164,7 +163,6 @@
           <label>🔑 পাসওয়ার্ড
             <input id="m-reg-pass" type="password" required minlength="4" placeholder="কমপক্ষে ৪ অক্ষর">
           </label>
-          <button type="submit" class="btn btn-full">অ্যাকাউন্ট তৈরি করুন</button>
           <p id="m-reg-msg" class="form-msg"></p>
         </form>
 
@@ -176,9 +174,11 @@
           <label>🧾 Transaction ID (TrxID)
             <input id="m-gt-trx" required placeholder="যেমন: 9K7A2X5M1Q">
           </label>
-          <button type="submit" class="btn btn-full">অর্ডার খুঁজুন</button>
           <div id="m-gt-result" style="margin-top:12px;"></div>
         </form>
+      </div>
+      <div class="modal-footer" id="auth-modal-footer">
+        <button type="submit" form="modal-login-form" id="auth-submit-btn" class="btn btn-yellow btn-full">লগইন করুন</button>
       </div>
     `;
 
@@ -190,6 +190,7 @@
     const fLogin = document.getElementById("modal-login-form");
     const fReg = document.getElementById("modal-reg-form");
     const fGuest = document.getElementById("modal-guest-form");
+    const authSubmitBtn = document.getElementById("auth-submit-btn");
 
     function setTab(which) {
       tabLogin.classList.toggle("active", which === "login");
@@ -198,6 +199,19 @@
       fLogin.style.display = which === "login" ? "block" : "none";
       fReg.style.display = which === "reg" ? "block" : "none";
       fGuest.style.display = which === "guest" ? "block" : "none";
+      if (which === "login") {
+        authSubmitBtn.setAttribute("form", "modal-login-form");
+        authSubmitBtn.className = "btn btn-yellow btn-full";
+        authSubmitBtn.textContent = "লগইন করুন";
+      } else if (which === "reg") {
+        authSubmitBtn.setAttribute("form", "modal-reg-form");
+        authSubmitBtn.className = "btn btn-full";
+        authSubmitBtn.textContent = "অ্যাকাউন্ট তৈরি করুন";
+      } else {
+        authSubmitBtn.setAttribute("form", "modal-guest-form");
+        authSubmitBtn.className = "btn btn-full";
+        authSubmitBtn.textContent = "অর্ডার খুঁজুন";
+      }
     }
 
     tabLogin.addEventListener("click", () => setTab("login"));
@@ -315,7 +329,7 @@
       </div>
       <div class="modal-body">
         <div class="modal-book-summary">
-          <img src="${esc(getBookCover(book))}" alt="">
+          <img src="${safeUrl(getBookCover(book))}" alt="">
           <div>
             <strong>${esc(book.name)}</strong>
             <div class="modal-book-cat">${esc(SECTIONS[book.section]?.name || "")}</div>
@@ -329,6 +343,9 @@
           </label>
           <label>Gmail ঠিকানা (যেই ইমেইলে PDF পাবেন)
             <input id="buy-gmail" type="email" required value="${esc(user ? user.email : "")}" placeholder="yourname@gmail.com">
+          </label>
+          <label>ফোন নম্বর (ঐচ্ছিক)
+            <input id="buy-phone" type="tel" maxlength="20" value="${esc(user ? (user.phone || "") : "")}" placeholder="01XXXXXXXXX">
           </label>
 
           <div class="pay-label">পেমেন্ট মাধ্যম নির্বাচন করুন</div>
@@ -363,10 +380,11 @@
           <label>Transaction ID (TrxID) অথবা যে নম্বর থেকে টাকা পাঠিয়েছেন
             <input id="buy-trx" required maxlength="60" placeholder="যেমন: 9K7A2X5M1Q অথবা 017XXXXXXXX">
           </label>
-
-          <button type="submit" class="btn btn-full">অর্ডার কনফার্ম করুন</button>
-          <p id="buy-err" class="form-msg"></p>
         </form>
+      </div>
+      <div class="modal-footer" id="buy-modal-footer">
+        <p id="buy-err" class="form-msg"></p>
+        <button type="submit" form="buy-form" id="buy-submit-btn" class="btn btn-full">অর্ডার কনফার্ম করুন</button>
       </div>
     `;
 
@@ -400,9 +418,12 @@
       ev.preventDefault();
       const name = document.getElementById("buy-name").value.trim();
       const gmail = document.getElementById("buy-gmail").value.trim().toLowerCase();
+      const phone = (document.getElementById("buy-phone")?.value || "").trim();
       const trxId = document.getElementById("buy-trx").value.trim();
       const errEl = document.getElementById("buy-err");
+      const submitBtn = document.getElementById("buy-submit-btn");
 
+      errEl.textContent = "";
       if (!name || name.length < 2) {
         errEl.className = "form-msg err";
         errEl.textContent = "অনুগ্রহ করে আপনার সঠিক নাম লিখুন।";
@@ -419,19 +440,35 @@
         return;
       }
 
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = "অর্ডার জমা হচ্ছে...";
+      }
+
       try {
+        const nowIso = new Date().toISOString();
+        const userType = user ? "registered" : "guest";
         const order = {
           id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
-          user_id: user ? user.id : null,
-          order_type: user ? "registered" : "guest",
-          name,
-          gmail,
+          bookId: book.id,
           book_id: book.id,
-          price: 20,
-          payment_method: selectedMethod,
+          bookTitle: book.name,
+          customerName: name,
+          name,
+          email: gmail,
+          gmail,
+          phone,
+          trxId,
           trx_id: trxId,
+          payment_method: selectedMethod,
+          amount: 20,
+          price: 20,
+          userType,
+          order_type: userType,
+          user_id: user ? user.id : null,
           status: "pending",
-          created_at: new Date().toISOString()
+          createdAt: nowIso,
+          created_at: nowIso
         };
         await store.addReq(order);
         if (typeof onOrderSuccess === "function") onOrderSuccess();
@@ -444,11 +481,18 @@
             <div class="success-note">
               পেমেন্ট যাচাই হওয়ার পর আপনার <strong>${esc(gmail)}</strong> ঠিকানায় PDF লিংক পাঠানো হবে। যেকোনো প্রয়োজনে WhatsApp করুন: <strong>+880 1603-012448</strong>
             </div>
-            <button type="button" id="done-close" class="btn">ঠিক আছে</button>
           </div>
         `;
-        document.getElementById("done-close").addEventListener("click", () => dlg.close());
+        const footer = document.getElementById("buy-modal-footer");
+        if (footer) {
+          footer.innerHTML = `<button type="button" id="done-close" class="btn btn-full">ঠিক আছে</button>`;
+          document.getElementById("done-close").addEventListener("click", () => dlg.close());
+        }
       } catch {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = "অর্ডার কনফার্ম করুন";
+        }
         errEl.className = "form-msg err";
         errEl.textContent = "অর্ডার পাঠানো যায়নি। আবার চেষ্টা করুন।";
       }
@@ -487,9 +531,12 @@
 
     const catName = book ? (SECTIONS[book.section]?.name || book.section) : "লাইব্রেরি";
     const coverSrc = book ? getBookCover(book) : "assets/logo.jpg";
-    const title = book ? book.name : "বই";
+    const title = order.bookTitle || (book ? book.name : "বই");
     const methodLabel = (order.payment_method || "bkash").toLowerCase() === "nagad" ? "Nagad" : "bKash";
-    const dateStr = order.created_at ? new Date(order.created_at).toLocaleString("bn-BD") : "";
+    const orderEmail = order.email || order.gmail || "";
+    const orderTrx = order.trxId || order.trx_id || "N/A";
+    const orderCreated = order.createdAt || order.created_at || "";
+    const dateStr = orderCreated ? new Date(orderCreated).toLocaleString("bn-BD") : "";
 
     const statusBadge =
       status === "delivered"
@@ -503,15 +550,15 @@
     return `
       <article class="order-card">
         <div class="order-card-top">
-          <img class="order-cover" src="${esc(coverSrc)}" alt="${esc(title)}">
+          <img class="order-cover" src="${safeUrl(coverSrc)}" alt="${esc(title)}">
           <div class="order-meta">
             <span class="book-cat">${esc(catName)}</span>
             <h4>${esc(title)}</h4>
             <div class="order-details-list">
               <span><strong>মূল্য:</strong> ২০ টাকা</span>
               <span><strong>তারিখ:</strong> ${esc(dateStr)}</span>
-              <span><strong>পেমেন্ট:</strong> ${esc(methodLabel)} • <strong>TrxID:</strong> ${esc(order.trx_id || "N/A")}</span>
-              <span><strong>Gmail:</strong> ${esc(order.gmail)}</span>
+              <span><strong>পেমেন্ট:</strong> ${esc(methodLabel)} • <strong>TrxID:</strong> ${esc(orderTrx)}</span>
+              <span><strong>Gmail:</strong> ${esc(orderEmail)}</span>
             </div>
             <div class="order-status-wrap">${statusBadge}</div>
           </div>

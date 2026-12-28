@@ -221,7 +221,7 @@
 
     profileSec.hidden = false;
     profileSec.style.display = "block";
-    const reqs = await store.reqs();
+    const reqs = await store.reqs(null, user.email);
     const myOrders = store.getUserOrders(user, reqs);
 
     container.className = "user-dashboard";

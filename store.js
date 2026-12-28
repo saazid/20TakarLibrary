@@ -260,6 +260,61 @@
     return r ? r.data : null;
   }
 
+  function normalizeOrderLocal(raw) {
+    const o = raw || {};
+    const id = String(o.id || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()))).trim();
+    const bookId = String(o.bookId || o.book_id || "").trim();
+    const bookTitle = String(o.bookTitle || o.book_title || "").trim();
+    const customerName = String(o.customerName || o.name || "").trim();
+    const email = String(o.email || o.gmail || "").trim().toLowerCase();
+    const phone = String(o.phone || "").trim();
+    const trxId = String(o.trxId || o.trx_id || "").trim();
+    const paymentMethod = String(o.payment_method || o.paymentMethod || "bkash").trim().toLowerCase() === "nagad" ? "nagad" : "bkash";
+    const amount = Number(o.amount || o.price || 20) || 20;
+    const userId = o.user_id || o.userId || null;
+    const rawType = String(o.userType || o.order_type || (userId ? "registered" : "guest")).toLowerCase();
+    const userType = rawType === "registered" || Boolean(userId) ? "registered" : "guest";
+    const st = String(o.status || "pending").trim().toLowerCase();
+    const status = (st === "done" || st === "delivered") ? "delivered" : (st === "verified" || st === "confirmed") ? "confirmed" : (st === "cancelled" || st === "canceled") ? "cancelled" : "pending";
+    const createdAt = o.createdAt || o.created_at || new Date().toISOString();
+
+    return {
+      id,
+      bookId,
+      book_id: bookId,
+      bookTitle,
+      customerName,
+      name: customerName,
+      email,
+      gmail: email,
+      phone,
+      trxId,
+      trx_id: trxId,
+      payment_method: paymentMethod,
+      amount,
+      price: amount,
+      userType,
+      order_type: userType,
+      user_id: userId,
+      status,
+      createdAt,
+      created_at: createdAt
+    };
+  }
+
+  function mergeOrdersById(remoteOrders, localOrders) {
+    const map = new Map();
+    (remoteOrders || []).forEach(r => {
+      const n = normalizeOrderLocal(r);
+      map.set(n.id, n);
+    });
+    (localOrders || []).forEach(r => {
+      const n = normalizeOrderLocal(r);
+      if (!map.has(n.id)) map.set(n.id, n);
+    });
+    return Array.from(map.values()).sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+  }
+
   const store = {
     isRemote: Boolean(db),
     async books() {
@@ -342,43 +397,154 @@
       const deleted = load("books_deleted_ids");
       if (!deleted.includes(id)) save("books_deleted_ids", [...deleted, id]);
     },
-    async reqs() {
+    async reqs(adminToken, userEmail) {
       if (db) {
         return check(await db.from("requests").select("*").order("created_at", { ascending: false })) || [];
       }
-      return load("reqs");
+      const localOrders = load("reqs").map(normalizeOrderLocal);
+      try {
+        let res = null;
+        if (adminToken) {
+          res = await fetch("/api/orders", {
+            headers: { Authorization: "Bearer " + adminToken }
+          });
+        } else if (userEmail) {
+          const qs = new URLSearchParams({ scope: "user", email: userEmail.trim().toLowerCase() });
+          res = await fetch("/api/orders?" + qs.toString());
+        }
+        if (res && res.ok) {
+          const data = await res.json().catch(() => null);
+          if (data && data.ok && Array.isArray(data.orders)) {
+            if (adminToken) {
+              // Server is authoritative for admin view, but keep any unsynced local-only orders
+              const merged = mergeOrdersById(data.orders, localOrders);
+              return merged;
+            }
+            return mergeOrdersById(data.orders, localOrders);
+          }
+        }
+      } catch {}
+      return localOrders;
     },
     async addReq(r) {
+      const order = normalizeOrderLocal(r);
       if (db) {
-        check(await db.from("requests").insert({ id: r.id, name: r.name, gmail: r.gmail, book_id: r.book_id }));
-        return;
+        check(await db.from("requests").insert({ id: order.id, name: order.customerName, gmail: order.email, book_id: order.bookId }));
+        return order;
       }
-      save("reqs", [r, ...load("reqs")]);
+      // Save locally first so same-browser refresh never loses it
+      const existing = load("reqs").filter(x => x.id !== order.id);
+      save("reqs", [order, ...existing]);
+
+      // Sync to shared server storage (/api/orders) so /admin on ANY device sees it immediately
+      try {
+        const res = await fetch("/api/orders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(order)
+        });
+        if (res.ok) {
+          const data = await res.json().catch(() => null);
+          if (data && data.order) return normalizeOrderLocal(data.order);
+        }
+      } catch {}
+      return order;
     },
-    async updateReqStatus(id, status) {
+    async updateReqStatus(id, status, adminToken) {
       if (db) {
         check(await db.from("requests").update({ status }).eq("id", id));
         return;
       }
       save("reqs", load("reqs").map(r => (r.id === id ? { ...r, status } : r)));
+      if (adminToken) {
+        try {
+          await fetch("/api/orders", {
+            method: "PATCH",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: "Bearer " + adminToken
+            },
+            body: JSON.stringify({ id, status })
+          });
+        } catch {}
+      }
     },
-    async delReq(id) {
+    async batchUpdateReqStatuses(updates, adminToken) {
+      const keys = Object.keys(updates || {});
+      if (!keys.length) return;
+      save("reqs", load("reqs").map(r => (updates[r.id] !== undefined ? { ...r, status: updates[r.id] } : r)));
+      if (adminToken) {
+        try {
+          await fetch("/api/orders", {
+            method: "PATCH",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: "Bearer " + adminToken
+            },
+            body: JSON.stringify({ updates })
+          });
+        } catch {}
+      }
+    },
+    async delReq(id, adminToken) {
       if (db) {
         check(await db.from("requests").delete().eq("id", id));
         return;
       }
       save("reqs", load("reqs").filter(r => r.id !== id));
+      if (adminToken) {
+        try {
+          await fetch("/api/orders", {
+            method: "DELETE",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: "Bearer " + adminToken
+            },
+            body: JSON.stringify({ id })
+          });
+        } catch {}
+      }
     },
-    async doneReq(id) {
-      return this.updateReqStatus(id, "done");
+    async batchDelReqs(ids, adminToken) {
+      if (!ids || !ids.length) return;
+      const delSet = new Set(ids);
+      save("reqs", load("reqs").filter(r => !delSet.has(r.id)));
+      if (adminToken) {
+        try {
+          await fetch("/api/orders", {
+            method: "DELETE",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: "Bearer " + adminToken
+            },
+            body: JSON.stringify({ ids })
+          });
+        } catch {}
+      }
+    },
+    async doneReq(id, adminToken) {
+      return this.updateReqStatus(id, "delivered", adminToken);
     },
     async findOrder(gmail, trxId) {
-      const list = await this.reqs();
-      const g = gmail.trim().toLowerCase();
-      const t = trxId.trim().toLowerCase();
-      return list.filter(r =>
-        (r.gmail || "").trim().toLowerCase() === g &&
-        (r.trx_id || "").trim().toLowerCase() === t
+      const g = String(gmail || "").trim().toLowerCase();
+      const t = String(trxId || "").trim().toLowerCase();
+      if (!g || !t) return [];
+      const localList = load("reqs").map(normalizeOrderLocal);
+      let remoteList = [];
+      try {
+        const qs = new URLSearchParams({ gmail: g, trxId: t });
+        const res = await fetch("/api/orders?" + qs.toString());
+        if (res.ok) {
+          const data = await res.json().catch(() => null);
+          if (data && data.ok && Array.isArray(data.orders)) {
+            remoteList = data.orders;
+          }
+        }
+      } catch {}
+      const merged = mergeOrdersById(remoteList, localList);
+      return merged.filter(r =>
+        (r.email || r.gmail || "").trim().toLowerCase() === g &&
+        (r.trxId || r.trx_id || "").trim().toLowerCase() === t
       );
     },
     getUsers() {
@@ -393,9 +559,10 @@
     },
     isRegisteredOrder(order, usersList) {
       if (!order) return false;
-      if (order.order_type === "registered" || order.user_id) return true;
+      const t = String(order.userType || order.order_type || "").toLowerCase();
+      if (t === "registered" || order.user_id) return true;
       const users = usersList || load("library_users");
-      const g = (order.gmail || "").trim().toLowerCase();
+      const g = (order.email || order.gmail || "").trim().toLowerCase();
       return Boolean(g && users.some(u => (u.email || "").trim().toLowerCase() === g));
     },
     getUserOrders(user, ordersList) {
@@ -404,7 +571,7 @@
       const email = (user.email || "").trim().toLowerCase();
       return orders.filter(o =>
         (o.user_id && o.user_id === user.id) ||
-        ((o.gmail || "").trim().toLowerCase() === email)
+        ((o.email || o.gmail || "").trim().toLowerCase() === email)
       );
     },
     registerUser(u) {

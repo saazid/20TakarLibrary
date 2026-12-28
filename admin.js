@@ -237,13 +237,15 @@
     if (Object.keys(coversPayload).length || Object.keys(featPayload).length) {
       await store.syncOverridesToServer(adminSessionToken, coversPayload, featPayload);
     }
-    for (const [id, st] of Object.entries(draftOrderStatuses)) {
-      if (!draftOrderDeletes.has(id)) {
-        await store.updateReqStatus(id, st);
+    if (Object.keys(draftOrderStatuses).length) {
+      const validUpdates = {};
+      for (const [id, st] of Object.entries(draftOrderStatuses)) {
+        if (!draftOrderDeletes.has(id)) validUpdates[id] = st;
       }
+      await store.batchUpdateReqStatuses(validUpdates, adminSessionToken);
     }
-    for (const id of draftOrderDeletes) {
-      await store.delReq(id);
+    if (draftOrderDeletes.size) {
+      await store.batchDelReqs(Array.from(draftOrderDeletes), adminSessionToken);
     }
     for (const id of draftUserDeletes) {
       store.delUser(id);
@@ -254,7 +256,7 @@
   }
 
   async function loadAndRender() {
-    [baseBooks, baseReqs] = await Promise.all([store.books(), store.reqs()]);
+    [baseBooks, baseReqs] = await Promise.all([store.books(), store.reqs(adminSessionToken)]);
     renderDashboard();
   }
 
@@ -491,11 +493,16 @@
         const normSt = normalizeStatus(r.status);
         const matchStatus = orderStatusFilter === "all" || normSt === orderStatusFilter;
         const matchType = orderTypeFilter === "all" || (orderTypeFilter === "registered" ? isReg : !isReg);
+        const rName = (r.customerName || r.name || "").toLowerCase();
+        const rEmail = (r.email || r.gmail || "").toLowerCase();
+        const rTrx = (r.trxId || r.trx_id || "").toLowerCase();
+        const rTitle = (r.bookTitle || (findBook(r.bookId || r.book_id)?.name || "")).toLowerCase();
         const matchQ =
           !q ||
-          (r.name || "").toLowerCase().includes(q) ||
-          (r.gmail || "").toLowerCase().includes(q) ||
-          (r.trx_id || "").toLowerCase().includes(q) ||
+          rName.includes(q) ||
+          rEmail.includes(q) ||
+          rTrx.includes(q) ||
+          rTitle.includes(q) ||
           (r.id || "").toLowerCase().includes(q);
         return matchStatus && matchType && matchQ;
       });
@@ -509,10 +516,17 @@
         const isReg = store.isRegisteredOrder(r, users);
         const normSt = normalizeStatus(r.status);
         const method = (r.payment_method || "bkash").toLowerCase() === "nagad" ? "Nagad" : "bKash";
-        const dateStr = r.created_at ? new Date(r.created_at).toLocaleString("bn-BD") : "";
+        const created = r.createdAt || r.created_at || "";
+        const dateStr = created ? new Date(created).toLocaleString("bn-BD") : "";
         const shortId = (r.id || "").slice(0, 8).toUpperCase();
         const isModified = draftOrderStatuses[r.id] !== undefined;
         const isDel = r._pendingDelete;
+        const custName = r.customerName || r.name || "";
+        const custEmail = r.email || r.gmail || "";
+        const custPhone = r.phone || "";
+        const dispTitle = r.bookTitle || (findBook(r.bookId || r.book_id)?.name || "মুছে ফেলা বই");
+        const trxVal = r.trxId || r.trx_id || "N/A";
+        const priceVal = r.amount || r.price || 20;
 
         return `
           <article class="order-admin-card" style="${isDel ? 'opacity:0.55;background:#fef3f2;border-color:#ef4444;' : isModified ? 'border-color:var(--p);background:#faf7ff;' : ''}">
@@ -526,10 +540,10 @@
             </div>
 
             <div class="order-admin-body" style="${isDel ? 'text-decoration:line-through;' : ''}">
-              <div><strong>গ্রাহক:</strong> ${esc(r.name)}</div>
-              <div><strong>Gmail:</strong> ${esc(r.gmail)}</div>
-              <div><strong>বই:</strong> ${bookTitle(r.book_id)} (<strong>২০ টাকা</strong>)</div>
-              <div><strong>পেমেন্ট:</strong> ${esc(method)} → 01603012448 • <strong>TrxID:</strong> <code>${esc(r.trx_id || "N/A")}</code></div>
+              <div><strong>গ্রাহক:</strong> ${esc(custName)}${custPhone ? ` • 📞 ${esc(custPhone)}` : ""}</div>
+              <div><strong>Gmail:</strong> ${esc(custEmail)}</div>
+              <div><strong>বই:</strong> ${esc(dispTitle)} (<strong>${esc(String(priceVal))} টাকা</strong>)</div>
+              <div><strong>পেমেন্ট:</strong> ${esc(method)} → 01603012448 • <strong>TrxID:</strong> <code>${esc(trxVal)}</code></div>
             </div>
 
             <div class="order-admin-footer">
@@ -656,18 +670,22 @@
               </div>
               <h3 style="margin:0 0 10px;font-size:1.05rem;color:var(--n);">এই অ্যাকাউন্টের অর্ডার সমূহ</h3>
               ${uOrders.length ? uOrders.map(o => {
-                const b = findBook(o.book_id);
+                const b = findBook(o.bookId || o.book_id);
                 const catName = b ? (SECTIONS[b.section]?.name || b.section) : "লাইব্রেরি";
                 const method = (o.payment_method || "bkash").toLowerCase() === "nagad" ? "Nagad" : "bKash";
-                const oDate = o.created_at ? new Date(o.created_at).toLocaleString("bn-BD") : "";
+                const oCreated = o.createdAt || o.created_at || "";
+                const oDate = oCreated ? new Date(oCreated).toLocaleString("bn-BD") : "";
+                const oTitle = o.bookTitle || (b ? b.name : "মুছে ফেলা বই");
+                const oTrx = o.trxId || o.trx_id || "N/A";
+                const oPrice = o.amount || o.price || 20;
                 return `
                   <div class="admin-list-item" style="flex-direction:column;align-items:stretch;gap:4px;">
                     <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                      <strong>${esc(b ? b.name : "মুছে ফেলা বই")}</strong>
+                      <strong>${esc(oTitle)}</strong>
                       <span class="${statusBadgeClass(o.status)}">${statusLabelBn(o.status)}</span>
                     </div>
-                    <small style="color:var(--muted);">ক্যাটাগরি: ${esc(catName)} • মূল্য: ২০ টাকা</small>
-                    <small style="color:var(--muted);">পেমেন্ট: ${esc(method)} • TrxID: <code>${esc(o.trx_id || "N/A")}</code> • ${esc(oDate)}</small>
+                    <small style="color:var(--muted);">ক্যাটাগরি: ${esc(catName)} • মূল্য: ${esc(String(oPrice))} টাকা</small>
+                    <small style="color:var(--muted);">পেমেন্ট: ${esc(method)} • TrxID: <code>${esc(oTrx)}</code> • ${esc(oDate)}</small>
                   </div>
                 `;
               }).join("") : `<p style="color:var(--muted);margin:0;">এই অ্যাকাউন্ট থেকে এখনো কোনো অর্ডার করা হয়নি।</p>`}
@@ -855,6 +873,8 @@
                 <input id="cov-url" type="url" placeholder="https://example.com/cover.jpg">
               </label>
               <img id="cov-prev" src="${esc(getThumb(b))}" alt="" style="width:110px;height:150px;object-fit:cover;border-radius:8px;margin:8px auto 14px;">
+            </div>
+            <div class="modal-footer">
               <button type="button" id="cov-save" class="btn btn-full">খসড়ায় যোগ করুন</button>
             </div>
           `;
