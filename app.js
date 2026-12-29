@@ -51,7 +51,7 @@
             <span class="hero-badge">📚 বাংলাদেশের সবচেয়ে সাশ্রয়ী ডিজিটাল লাইব্রেরি</span>
             <p class="hero-slogan">পড়ুন, জানুন, বড় হন...</p>
             <h1>২০ টাকার লাইব্রেরি</h1>
-            <p class="hero-desc">জ্ঞানই শক্তি! ইসলামিক বই, বাংলা সাহিত্য, থ্রিলার, শিশু-কিশোর ও আত্মউন্নয়নমূলক নির্বাচিত বইয়ের PDF সংগ্রহ করুন মাত্র ২০ টাকায়—সরাসরি আপনার Gmail-এ।</p>
+            <p class="hero-desc">জ্ঞানই শক্তি! বিজ্ঞান, প্রযুক্তি, ভূ-পরিবেশ, গবেষণা ও ক্যারিয়ার বিষয়ক আমার নির্বাচিত বইয়ের PDF সংগ্রহ করুন মাত্র ২০ টাকায়—সরাসরি আপনার Gmail-এ।</p>
             <div class="hero-cta">
               <a href="#categories" class="btn btn-yellow">📖 ক্যাটাগরি দেখুন</a>
               <a href="#popular-books" class="btn btn-outline">জনপ্রিয় বই সমগ্র</a>
@@ -74,7 +74,11 @@
           <div class="books-grid" id="popular-grid">
             ${popularBooks.length
               ? popularBooks.map(renderBookCard).join("")
-              : `<p style="grid-column:1/-1;text-align:center;color:var(--muted);padding:24px 0;">এখনো কোনো বই হাইলাইট করা হয়নি। অ্যাডমিন প্যানেল (/admin) থেকে হাইলাইটেড / বেস্ট সেলিং বই যোগ করুন।</p>`}
+              : `<div class="empty-state-box">
+                  <div class="empty-icon">📚</div>
+                  <h3>এখনো কোনো জনপ্রিয় বই যোগ করা হয়নি</h3>
+                  <p>নতুন বই প্রকাশিত হলে এবং হাইলাইট করা হলে তা এখানে দেখা যাবে।</p>
+                </div>`}
           </div>
         </div>
       </section>
@@ -147,8 +151,8 @@
               <p>অর্ডার কনফার্ম করার পর সরাসরি আপনার Gmail-এ নিরাপদ PDF অ্যাক্সেস।</p>
             </div>
             <div class="feature-card">
-              <h3>📚 সমৃদ্ধ বাংলা সংগ্রহ</h3>
-              <p>ইসলামিক, সাহিত্য, থ্রিলার, কমিকস ও আত্মউন্নয়নমূলক নির্বাচিত বইয়ের সমাহার।</p>
+              <h3>📚 মৌলিক ও নির্বাচিত সংগ্রহ</h3>
+              <p>বিজ্ঞান, প্রযুক্তি, ভূ-পরিবেশ, গবেষণা ও ক্যারিয়ার বিষয়ক নিজস্ব ও তথ্যসমৃদ্ধ বইয়ের সমাহার।</p>
             </div>
           </div>
 
@@ -160,7 +164,7 @@
             </div>
             <div class="testi-card">
               <div class="stars">★★★★★</div>
-              <p>"ইসলামিক লাইব্রেরি আর হুমায়ূন আহমেদের বইগুলোর কালেকশন দারুণ। ছাত্রদের জন্য সেরা একটা উদ্যোগ।"</p>
+              <p>"বিজ্ঞান, প্রযুক্তি ও গবেষণা বিষয়ক বইগুলোর সংগ্রহ দারুণ। ছাত্র ও গবেষকদের জন্য সেরা একটা উদ্যোগ।"</p>
               <div class="testi-author">— নুসরাত জাহান, চট্টগ্রাম</div>
             </div>
             <div class="testi-card">
@@ -270,7 +274,11 @@
   }
 
   async function init() {
-    allBooks = await store.books();
+    try {
+      allBooks = await store.books();
+    } catch {
+      allBooks = [];
+    }
     renderPage();
   }
 

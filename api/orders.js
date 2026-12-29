@@ -1,8 +1,11 @@
 const crypto = require("crypto");
 const { verifyToken, getKvConfig } = require("./_auth");
 
-const ORDERS_KV_KEY = "20tl:orders_list";
-const CLOUDINARY_RAW_PUBLIC_ID = "20takar-library/orders_db.json";
+const IS_PREVIEW = process.env.VERCEL_ENV === "preview";
+const ORDERS_KV_KEY = IS_PREVIEW ? "20tl:orders_list_preview" : "20tl:orders_list";
+const CLOUDINARY_RAW_PUBLIC_ID = IS_PREVIEW
+  ? "20takar-library/orders_db_preview.json"
+  : "20takar-library/orders_db.json";
 
 function getCloudinaryConfig() {
   const cloudName = (process.env.CLOUDINARY_CLOUD_NAME || "").trim();

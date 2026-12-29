@@ -1,5 +1,5 @@
 module.exports = async function handler(req, res) {
-  res.setHeader("Cache-Control", "public, max-age=30, s-maxage=60, stale-while-revalidate=120");
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
 
   if (req.method !== "GET") {
     res.setHeader("Allow", "GET");
@@ -29,9 +29,9 @@ module.exports = async function handler(req, res) {
       type: "upload",
       max_results: "500",
       context: "true",
-      tags: "true"
+      tags: "true",
+      prefix
     });
-    if (prefix) qs.set("prefix", prefix);
     const url = `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/resources/image?${qs.toString()}`;
     const r = await fetch(url, { headers: { Authorization: `Basic ${auth}` } });
     if (!r.ok) {
@@ -42,12 +42,11 @@ module.exports = async function handler(req, res) {
   }
 
   try {
-    let data = await fetchResources("20takar-library/");
-    let resources = Array.isArray(data.resources) ? data.resources : [];
-    if (resources.length === 0) {
-      data = await fetchResources("");
-      resources = Array.isArray(data.resources) ? data.resources : [];
-    }
+    // Strictly scoped to this website's folder only — never lists unrelated assets.
+    const data = await fetchResources("20takar-library/");
+    const resources = Array.isArray(data.resources)
+      ? data.resources.filter(r => String(r.public_id || "").startsWith("20takar-library/"))
+      : [];
 
     const byBookId = {};
     const byTitle = {};
@@ -55,13 +54,12 @@ module.exports = async function handler(req, res) {
       const pid = String(r.public_id || "");
       const tags = Array.isArray(r.tags) ? r.tags : [];
       const ctxCustom = (r.context && r.context.custom) || {};
-      const bookId = ctxCustom.book_id || tags.find(t => /^(drv-|pop-|[0-9a-f-]{8,})/.test(t)) || "";
+      const bookId = ctxCustom.book_id || tags.find(t => /^(drv-|pop-|bk-|[0-9a-f-]{8,})/.test(t)) || "";
       if (bookId && r.secure_url) {
         byBookId[bookId] = r.secure_url;
       }
-      // Also match if public_id ends with /<bookId>
       const tail = pid.split("/").pop() || "";
-      if (/^(drv-|pop-)\d+$/.test(tail) && r.secure_url) {
+      if (/^(drv-|pop-|bk-)\d+$/.test(tail) && r.secure_url) {
         byBookId[tail] = r.secure_url;
       }
       const disp = String(r.display_name || "").trim();

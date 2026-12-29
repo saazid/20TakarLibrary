@@ -28,7 +28,12 @@
     const slice = list.slice(0, visibleCount);
     grid.innerHTML = slice.length
       ? slice.map(renderBookCard).join("")
-      : `<p style="grid-column:1/-1;text-align:center;color:var(--muted);padding:32px 0;">এই ক্যাটাগরিতে কোনো বই পাওয়া যায়নি।</p>`;
+      : `<div class="empty-state-box">
+          <div class="empty-icon">${info ? info.icon : "📚"}</div>
+          <h3>${q ? "আপনার অনুসন্ধানে কোনো বই পাওয়া যায়নি" : "এই ক্যাটাগরিতে এখনো কোনো বই প্রকাশিত হয়নি"}</h3>
+          <p>${q ? "অন্য কোনো নাম বা লেখকের নাম লিখে আবার চেষ্টা করুন।" : "শীঘ্রই এই ক্যাটাগরিতে নতুন বই যুক্ত করা হবে।"}</p>
+          <a href="index.html#categories" class="btn btn-sm btn-yellow">← সব ক্যাটাগরি দেখুন</a>
+        </div>`;
 
     grid.querySelectorAll("[data-buy-id]").forEach(btn => {
       btn.addEventListener("click", () => {
@@ -55,8 +60,12 @@
     footerRoot.innerHTML = renderFooter();
     bindNavbarEvents();
 
-    const allBooks = await store.books();
-    categoryBooks = allBooks.filter(b => b.section === sectionKey);
+    try {
+      const allBooks = await store.books();
+      categoryBooks = allBooks.filter(b => b.section === sectionKey);
+    } catch {
+      categoryBooks = [];
+    }
 
     app.innerHTML = `
       <section class="cat-hero">

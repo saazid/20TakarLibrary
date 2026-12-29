@@ -1,8 +1,11 @@
 const crypto = require("crypto");
 const { verifyToken, getKvConfig } = require("./_auth");
 
-const OVERRIDES_KEY = "20tl:book_overrides";
-const CLOUDINARY_RAW_PUBLIC_ID = "20takar-library/book_overrides.json";
+const IS_PREVIEW = process.env.VERCEL_ENV === "preview";
+const OVERRIDES_KEY = IS_PREVIEW ? "20tl:book_overrides_preview" : "20tl:book_overrides";
+const CLOUDINARY_RAW_PUBLIC_ID = IS_PREVIEW
+  ? "20takar-library/book_overrides_preview.json"
+  : "20takar-library/book_overrides.json";
 
 function getCloudinaryConfig() {
   const cloudName = (process.env.CLOUDINARY_CLOUD_NAME || "").trim();

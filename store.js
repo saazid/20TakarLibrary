@@ -1,46 +1,45 @@
 (function (global) {
   const SECTIONS = {
-    islamic: {
-      name: "ইসলামিক লাইব্রেরি",
-      icon: "🕌",
-      page: "islamic-library.html",
-      desc: "কুরআন, হাদিস, সীরাত ও ইসলামিক জীবনদর্শনের নির্বাচিত বই।"
+    science: {
+      name: "বিজ্ঞান",
+      slug: "science",
+      icon: "🔬",
+      page: "science.html",
+      desc: "পদার্থ, রসায়ন, জীববিজ্ঞান ও মৌলিক বিজ্ঞান বিষয়ক আমার নির্বাচিত বই।"
     },
-    bangla: {
-      name: "বাংলা সাহিত্য",
-      icon: "📚",
-      page: "bangla-sahitya.html",
-      desc: "কালজয়ী উপন্যাস, ছোটগল্প ও আধুনিক বাংলা সাহিত্যের সম্ভার।"
+    technology: {
+      name: "প্রযুক্তি",
+      slug: "technology",
+      icon: "💻",
+      page: "technology.html",
+      desc: "প্রোগ্রামিং, কৃত্রিম বুদ্ধিমত্তা, আধুনিক প্রযুক্তি ও ডিজিটাল দক্ষতা বিষয়ক বই।"
     },
-    thriller: {
-      name: "থ্রিলার ও রহস্য",
-      icon: "🕵️",
-      page: "thriller-mystery.html",
-      desc: "রুদ্ধশ্বাস গোয়েন্দা কাহিনী, রহস্য ও রোমাঞ্চকর অনুবাদ।"
+    "geo-environment": {
+      name: "ভূ-পরিবেশ",
+      slug: "geo-environment",
+      icon: "🌍",
+      page: "geo-environment.html",
+      desc: "ভূগোল, জলবায়ু পরিবর্তন, প্রকৃতি ও পরিবেশ সংরক্ষণ বিষয়ক বই।"
     },
-    kids: {
-      name: "শিশু-কিশোর ও কমিকস",
-      icon: "🎨",
-      page: "kids-comics.html",
-      desc: "সোনামণিদের জন্য মজার গল্প, ছড়া, কমিকস ও শিক্ষামূলক বই।"
+    research: {
+      name: "গবেষণা",
+      slug: "research",
+      icon: "📑",
+      page: "research.html",
+      desc: "গবেষণা পদ্ধতি, বিশ্লেষণ, একাডেমিক লেখালেখি ও তথ্যভিত্তিক প্রকাশনা।"
     },
-    history_travel: {
-      name: "ইতিহাস ও ভ্রমণ",
-      icon: "🧭",
-      page: "history-travel.html",
-      desc: "বাংলার ও বিশ্বের ইতিহাস, ঐতিহ্য এবং রোমাঞ্চকর ভ্রমণকাহিনী।"
-    },
-    self_dev: {
-      name: "আত্মউন্নয়নমূলক বই",
-      icon: "🚀",
-      page: "self-development.html",
-      desc: "অনুপ্রেরণা, মানসিক দক্ষতা, ক্যারিয়ার ও আত্মউন্নয়নমূলক বই।"
+    career: {
+      name: "ক্যারিয়ার",
+      slug: "career",
+      icon: "💼",
+      page: "career.html",
+      desc: "পেশাগত উন্নয়ন, স্কিল বিল্ডিং, চাকরি প্রস্তুতি ও ক্যারিয়ার গাইডলাইন।"
     }
   };
 
   function makeCoverSvg(title, author, bg1, bg2) {
-    const t = String(title || "").slice(0, 28);
-    const a = String(author || "২০ টাকার লাইব্রেরি").slice(0, 26);
+    const t = String(title || "").slice(0, 32);
+    const a = String(author || "").slice(0, 28);
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="480" viewBox="0 0 360 480">
       <defs>
         <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
@@ -53,7 +52,7 @@
       <rect x="0" y="0" width="16" height="480" fill="#000" fill-opacity="0.22"/>
       <text x="185" y="95" text-anchor="middle" fill="#ffd21e" font-family="sans-serif" font-size="16" font-weight="700">২০ টাকার লাইব্রেরি</text>
       <foreignObject x="36" y="135" width="290" height="190">
-        <div xmlns="http://www.w3.org/1999/xhtml" style="color:#ffffff;font-family:'Hind Siliguri',sans-serif;font-size:28px;font-weight:700;text-align:center;line-height:1.35;display:flex;align-items:center;justify-content:center;height:100%;">
+        <div xmlns="http://www.w3.org/1999/xhtml" style="color:#ffffff;font-family:'Hind Siliguri',sans-serif;font-size:26px;font-weight:700;text-align:center;line-height:1.35;display:flex;align-items:center;justify-content:center;height:100%;">
           ${t.replace(/&/g, "&amp;").replace(/</g, "&lt;")}
         </div>
       </foreignObject>
@@ -62,109 +61,6 @@
     </svg>`;
     return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
   }
-
-  const SEED_BOOKS = [
-    {
-      id: "seed-1",
-      section: "islamic",
-      name: "আর রাহীকুল মাখতূম",
-      author: "আল্লামা সফিউর রহমান মুবারকপুরী",
-      cover: makeCoverSvg("আর রাহীকুল মাখতূম", "সফিউর রহমান মুবারকপুরী", "#1b5e20", "#0d3311"),
-      pdf_link: "",
-      can_sell: true,
-      featured: true
-    },
-    {
-      id: "seed-2",
-      section: "islamic",
-      name: "বেলা ফুরাবার আগে",
-      author: "আরিফ আজাদ",
-      cover: makeCoverSvg("বেলা ফুরাবার আগে", "আরিফ আজাদ", "#2e7d32", "#17421a"),
-      pdf_link: "",
-      can_sell: true,
-      featured: false
-    },
-    {
-      id: "seed-3",
-      section: "bangla",
-      name: "হিমু সমগ্র (নির্বাচিত)",
-      author: "হুমায়ূন আহমেদ",
-      cover: makeCoverSvg("হিমু সমগ্র (নির্বাচিত)", "হুমায়ূন আহমেদ", "#5b1fb5", "#17175c"),
-      pdf_link: "",
-      can_sell: true,
-      featured: true
-    },
-    {
-      id: "seed-4",
-      section: "bangla",
-      name: "পথের পাঁচালী",
-      author: "বিভূতিভূষণ বন্দ্যোপাধ্যায়",
-      cover: makeCoverSvg("পথের পাঁচালী", "বিভূতিভূষণ বন্দ্যোপাধ্যায়", "#6a1b9a", "#311b92"),
-      pdf_link: "",
-      can_sell: true,
-      featured: false
-    },
-    {
-      id: "seed-5",
-      section: "thriller",
-      name: "ফেলুদা সমগ্র: সোনার কেল্লা",
-      author: "সত্যজিৎ রায়",
-      cover: makeCoverSvg("সোনার কেল্লা", "সত্যজিৎ রায়", "#880e4f", "#311b92"),
-      pdf_link: "",
-      can_sell: true,
-      featured: true
-    },
-    {
-      id: "seed-6",
-      section: "thriller",
-      name: "শার্লক হোমস রহস্য সমগ্র",
-      author: "স্যার আর্থার কোনান ডয়েল",
-      cover: makeCoverSvg("শার্লক হোমস রহস্য", "আর্থার কোনান ডয়েল", "#263238", "#102027"),
-      pdf_link: "",
-      can_sell: true,
-      featured: false
-    },
-    {
-      id: "seed-7",
-      section: "kids",
-      name: "টুনটুনির বই",
-      author: "উপেন্দ্রকিশোর রায়চৌধুরী",
-      cover: makeCoverSvg("টুনটুনির বই", "উপেন্দ্রকিশোর রায়চৌধুরী", "#e65100", "#bf360c"),
-      pdf_link: "",
-      can_sell: true,
-      featured: true
-    },
-    {
-      id: "seed-8",
-      section: "kids",
-      name: "নন্টে ফন্টে কমিকস কালেকশন",
-      author: "নারায়ণ দেবনাথ",
-      cover: makeCoverSvg("নন্টে ফন্টে কমিকস", "নারায়ণ দেবনাথ", "#0277bd", "#01579b"),
-      pdf_link: "",
-      can_sell: true,
-      featured: false
-    },
-    {
-      id: "seed-9",
-      section: "self_dev",
-      name: "দ্য পাওয়ার অব পজিটিভ থিংকিং",
-      author: "নরম্যান ভিনসেন্ট পিল",
-      cover: makeCoverSvg("পজিটিভ থিংকিং", "নরম্যান ভিনসেন্ট পিল", "#4a148c", "#17175c"),
-      pdf_link: "",
-      can_sell: true,
-      featured: true
-    },
-    {
-      id: "seed-10",
-      section: "history_travel",
-      name: "বাংলার ইতিহাস ও ঐতিহ্য",
-      author: "সংকলিত",
-      cover: makeCoverSvg("বাংলার ইতিহাস ও ঐতিহ্য", "সংকলিত", "#37474f", "#1c313a"),
-      pdf_link: "",
-      can_sell: true,
-      featured: false
-    }
-  ];
 
   const cfg = global.CONFIG || { url: "", anonKey: "" };
   const db = cfg.url && global.supabase ? global.supabase.createClient(cfg.url, cfg.anonKey) : null;
@@ -181,75 +77,28 @@
     localStorage.setItem(k, JSON.stringify(v));
   }
 
-  function loadObj(k) {
+  // One-time cleanup of legacy local book/category caches so old books can never reappear.
+  // Preserves reader accounts ("library_users", "library_current_user") and orders ("reqs").
+  function purgeLegacyBookCaches() {
     try {
-      return JSON.parse(localStorage.getItem(k) || "{}");
-    } catch {
-      return {};
-    }
-  }
-
-  function ensureRecovered() {
-    if (!localStorage.getItem("books_recovery_v1")) {
-      localStorage.removeItem("books_deleted_ids");
-      localStorage.removeItem("books_featured_overrides");
-      localStorage.setItem("books_recovery_v1", "1");
-    }
-  }
-
-  let remoteOverridesCache = null;
-
-  async function fetchRemoteOverrides() {
-    if (remoteOverridesCache) return remoteOverridesCache;
-    const mergedCovers = {};
-    const mergedTitles = {};
-    const mergedFeatured = {};
-    let mergedHighlightOrder = [];
-    try {
-      const [ovRes, cldRes] = await Promise.all([
-        fetch("/api/book-overrides").catch(() => null),
-        fetch("/api/cloudinary-sync").catch(() => null)
-      ]);
-      if (cldRes && cldRes.ok) {
-        const cldData = await cldRes.json().catch(() => null);
-        if (cldData && cldData.ok) {
-          if (cldData.byBookId) Object.assign(mergedCovers, cldData.byBookId);
-          if (cldData.byTitle) Object.assign(mergedTitles, cldData.byTitle);
-        }
-      }
-      if (ovRes && ovRes.ok) {
-        const ovData = await ovRes.json().catch(() => null);
-        if (ovData && ovData.persistent) {
-          Object.assign(mergedCovers, ovData.covers || {});
-          Object.assign(mergedFeatured, ovData.featured || {});
-          if (Array.isArray(ovData.highlightOrder)) {
-            mergedHighlightOrder = ovData.highlightOrder.map(String);
-          }
-        }
-      }
-      if (Object.keys(mergedCovers).length || Object.keys(mergedTitles).length || Object.keys(mergedFeatured).length || mergedHighlightOrder.length) {
-        remoteOverridesCache = {
-          covers: mergedCovers,
-          titles: mergedTitles,
-          featured: mergedFeatured,
-          highlightOrder: mergedHighlightOrder
-        };
-        return remoteOverridesCache;
+      if (!localStorage.getItem("books_v2_purged")) {
+        [
+          "books_custom_adds",
+          "books_deleted_ids",
+          "books_cover_overrides",
+          "books_featured_overrides",
+          "books_highlight_order",
+          "books_recovery_v1"
+        ].forEach(k => localStorage.removeItem(k));
+        localStorage.setItem("books_v2_purged", "1");
       }
     } catch {}
-    return null;
   }
 
-  function getActiveHighlightOrder() {
-    if (remoteOverridesCache && Array.isArray(remoteOverridesCache.highlightOrder) && remoteOverridesCache.highlightOrder.length) {
-      return remoteOverridesCache.highlightOrder;
-    }
-    const local = load("books_highlight_order");
-    return Array.isArray(local) ? local.map(String) : [];
-  }
+  let lastHighlightOrder = [];
 
   function sortBooksByOrder(list, explicitOrder) {
-    const order = Array.isArray(explicitOrder) ? explicitOrder.map(String) : getActiveHighlightOrder();
+    const order = Array.isArray(explicitOrder) ? explicitOrder.map(String) : lastHighlightOrder;
     if (!order.length) return list.slice();
     const pos = new Map();
     order.forEach((id, idx) => pos.set(String(id), idx));
@@ -258,30 +107,6 @@
       const ib = pos.has(String(b.id)) ? pos.get(String(b.id)) : Number.MAX_SAFE_INTEGER;
       return ia - ib;
     });
-  }
-
-  function getMergedLocalBooks() {
-    ensureRecovered();
-    const base = Array.isArray(global.DRIVE_BOOKS) ? global.DRIVE_BOOKS : SEED_BOOKS;
-    const added = load("books_custom_adds");
-    const deleted = new Set(load("books_deleted_ids"));
-    const overrides = {
-      ...loadObj("books_cover_overrides"),
-      ...((remoteOverridesCache && remoteOverridesCache.covers) || {})
-    };
-    const titleOverrides = (remoteOverridesCache && remoteOverridesCache.titles) || {};
-    const featOverrides = {
-      ...loadObj("books_featured_overrides"),
-      ...((remoteOverridesCache && remoteOverridesCache.featured) || {})
-    };
-
-    return [...added, ...base]
-      .filter(b => !deleted.has(b.id))
-      .map(b => ({
-        ...b,
-        cover: overrides[b.id] || titleOverrides[(b.name || "").trim()] || b.cover,
-        featured: featOverrides[b.id] !== undefined ? Boolean(featOverrides[b.id]) : Boolean(b.featured)
-      }));
   }
 
   function check(r) {
@@ -293,20 +118,18 @@
     const o = raw || {};
     const id = String(o.id || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()))).trim();
     const bookId = String(o.bookId || o.book_id || "").trim();
-    const bookTitle = String(o.bookTitle || o.book_title || "").trim();
+    const bookTitle = String(o.bookTitle || "").trim();
     const customerName = String(o.customerName || o.name || "").trim();
     const email = String(o.email || o.gmail || "").trim().toLowerCase();
     const phone = String(o.phone || "").trim();
     const trxId = String(o.trxId || o.trx_id || "").trim();
     const paymentMethod = String(o.payment_method || o.paymentMethod || "bkash").trim().toLowerCase() === "nagad" ? "nagad" : "bkash";
     const amount = Number(o.amount || o.price || 20) || 20;
-    const userId = o.user_id || o.userId || null;
-    const rawType = String(o.userType || o.order_type || (userId ? "registered" : "guest")).toLowerCase();
-    const userType = rawType === "registered" || Boolean(userId) ? "registered" : "guest";
+    const rawType = String(o.userType || o.order_type || (o.user_id ? "registered" : "guest")).trim().toLowerCase();
+    const userType = rawType === "registered" ? "registered" : "guest";
     const st = String(o.status || "pending").trim().toLowerCase();
-    const status = (st === "done" || st === "delivered") ? "delivered" : (st === "verified" || st === "confirmed") ? "confirmed" : (st === "cancelled" || st === "canceled") ? "cancelled" : "pending";
+    const status = (st === "done" || st === "delivered") ? "delivered" : (st === "verified" || st === "confirmed") ? "confirmed" : st === "cancelled" ? "cancelled" : "pending";
     const createdAt = o.createdAt || o.created_at || new Date().toISOString();
-
     return {
       id,
       bookId,
@@ -324,125 +147,78 @@
       price: amount,
       userType,
       order_type: userType,
-      user_id: userId,
+      user_id: o.user_id || null,
       status,
       createdAt,
       created_at: createdAt
     };
   }
 
-  function mergeOrdersById(remoteOrders, localOrders) {
+  function mergeOrdersById(primary, secondary) {
     const map = new Map();
-    (remoteOrders || []).forEach(r => {
-      const n = normalizeOrderLocal(r);
-      map.set(n.id, n);
-    });
-    (localOrders || []).forEach(r => {
-      const n = normalizeOrderLocal(r);
-      if (!map.has(n.id)) map.set(n.id, n);
-    });
-    return Array.from(map.values()).sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+    for (const o of (secondary || [])) {
+      const n = normalizeOrderLocal(o);
+      if (n.id) map.set(n.id, n);
+    }
+    for (const o of (primary || [])) {
+      const n = normalizeOrderLocal(o);
+      if (n.id) map.set(n.id, n);
+    }
+    return Array.from(map.values()).sort((a, b) => Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0));
   }
 
+  purgeLegacyBookCaches();
+
   const store = {
-    isRemote: Boolean(db),
-    async books() {
+    async books(adminToken) {
       if (db) {
         return check(await db.from("books").select("*").order("created_at", { ascending: false })) || [];
       }
-      await fetchRemoteOverrides();
-      return getMergedLocalBooks();
+      const headers = adminToken ? { Authorization: "Bearer " + adminToken } : {};
+      const res = await fetch("/api/books?t=" + Date.now(), {
+        headers,
+        cache: "no-store"
+      });
+      if (!res.ok) {
+        throw new Error("বইয়ের তালিকা লোড করা যায়নি।");
+      }
+      const data = await res.json();
+      if (!data || !data.ok || !Array.isArray(data.books)) {
+        throw new Error("বইয়ের তথ্য পাওয়া যায়নি।");
+      }
+      lastHighlightOrder = Array.isArray(data.highlightOrder) ? data.highlightOrder.map(String) : [];
+      return data.books.filter(b => b && SECTIONS[b.section]);
     },
     getHighlightOrder() {
-      return getActiveHighlightOrder();
-    },
-    saveHighlightOrder(ids) {
-      const clean = Array.isArray(ids) ? ids.map(String) : [];
-      save("books_highlight_order", clean);
-      if (remoteOverridesCache) {
-        remoteOverridesCache.highlightOrder = clean;
-      }
-      return clean;
+      return lastHighlightOrder.slice();
     },
     sortHighlighted(list, explicitOrder) {
       return sortBooksByOrder(list, explicitOrder);
     },
-    async syncOverridesToServer(token, covers, featured, highlightOrder) {
-      if (!token) return false;
-      try {
-        const payload = { covers: covers || {}, featured: featured || {} };
-        if (Array.isArray(highlightOrder)) {
-          payload.highlightOrder = highlightOrder.map(String);
-        }
-        const res = await fetch("/api/book-overrides", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": "Bearer " + token
-          },
-          body: JSON.stringify(payload)
-        });
-        if (res.ok) {
-          const data = await res.json();
-          remoteOverridesCache = null;
-          return Boolean(data && data.saved);
-        }
-      } catch {}
-      return false;
-    },
-    async addBook(book, blob, coverUrl) {
-      if (db && blob) {
-        const path = book.id + ".jpg";
-        check(await db.storage.from("covers").upload(path, blob, { contentType: "image/jpeg" }));
-        book.cover = db.storage.from("covers").getPublicUrl(path).data.publicUrl;
-        check(await db.from("books").insert(book));
-        return book;
+    async syncBooksToServer(adminToken, payload) {
+      if (!adminToken) {
+        throw new Error("অ্যাডমিন লগইন প্রয়োজন।");
       }
-      if (db) {
-        book.cover = coverUrl;
-        check(await db.from("books").insert(book));
-        return book;
+      const res = await fetch("/api/books", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + adminToken
+        },
+        body: JSON.stringify({
+          action: "sync",
+          adds: payload.adds || [],
+          edits: payload.edits || {},
+          deletes: payload.deletes || [],
+          highlightOrder: payload.highlightOrder
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "বই সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।");
       }
-      const newBook = { ...book, cover: coverUrl };
-      save("books_custom_adds", [newBook, ...load("books_custom_adds")]);
-      return newBook;
-    },
-    async updateBookCover(id, blob, coverUrl) {
-      if (db && blob) {
-        const path = id + ".jpg";
-        check(await db.storage.from("covers").upload(path, blob, { contentType: "image/jpeg", upsert: true }));
-        const publicUrl = db.storage.from("covers").getPublicUrl(path).data.publicUrl;
-        check(await db.from("books").update({ cover: publicUrl }).eq("id", id));
-        return publicUrl;
-      }
-      if (db) {
-        check(await db.from("books").update({ cover: coverUrl }).eq("id", id));
-        return coverUrl;
-      }
-      const overrides = loadObj("books_cover_overrides");
-      overrides[id] = coverUrl;
-      save("books_cover_overrides", overrides);
-      return coverUrl;
-    },
-    async toggleFeatured(id, featured) {
-      if (db) {
-        check(await db.from("books").update({ featured }).eq("id", id));
-        return;
-      }
-      const featOverrides = loadObj("books_featured_overrides");
-      featOverrides[id] = Boolean(featured);
-      save("books_featured_overrides", featOverrides);
-      save("books_custom_adds", load("books_custom_adds").map(b => (b.id === id ? { ...b, featured: Boolean(featured) } : b)));
-    },
-    async delBook(id) {
-      if (db) {
-        check(await db.from("books").delete().eq("id", id));
-        await db.storage.from("covers").remove([id + ".jpg"]);
-        return;
-      }
-      save("books_custom_adds", load("books_custom_adds").filter(b => b.id !== id));
-      const deleted = load("books_deleted_ids");
-      if (!deleted.includes(id)) save("books_deleted_ids", [...deleted, id]);
+      lastHighlightOrder = Array.isArray(data.highlightOrder) ? data.highlightOrder.map(String) : [];
+      return data;
     },
     async reqs(adminToken, userEmail) {
       if (db) {
@@ -452,21 +228,17 @@
       try {
         let res = null;
         if (adminToken) {
-          res = await fetch("/api/orders", {
-            headers: { Authorization: "Bearer " + adminToken }
+          res = await fetch("/api/orders?t=" + Date.now(), {
+            headers: { Authorization: "Bearer " + adminToken },
+            cache: "no-store"
           });
         } else if (userEmail) {
-          const qs = new URLSearchParams({ scope: "user", email: userEmail.trim().toLowerCase() });
-          res = await fetch("/api/orders?" + qs.toString());
+          const qs = new URLSearchParams({ scope: "user", email: userEmail.trim().toLowerCase(), t: String(Date.now()) });
+          res = await fetch("/api/orders?" + qs.toString(), { cache: "no-store" });
         }
         if (res && res.ok) {
           const data = await res.json().catch(() => null);
           if (data && data.ok && Array.isArray(data.orders)) {
-            if (adminToken) {
-              // Server is authoritative for admin view, but keep any unsynced local-only orders
-              const merged = mergeOrdersById(data.orders, localOrders);
-              return merged;
-            }
             return mergeOrdersById(data.orders, localOrders);
           }
         }
@@ -479,11 +251,9 @@
         check(await db.from("requests").insert({ id: order.id, name: order.customerName, gmail: order.email, book_id: order.bookId }));
         return order;
       }
-      // Save locally first so same-browser refresh never loses it
       const existing = load("reqs").filter(x => x.id !== order.id);
       save("reqs", [order, ...existing]);
 
-      // Sync to shared server storage (/api/orders) so /admin on ANY device sees it immediately
       try {
         const res = await fetch("/api/orders", {
           method: "POST",
@@ -579,8 +349,8 @@
       const localList = load("reqs").map(normalizeOrderLocal);
       let remoteList = [];
       try {
-        const qs = new URLSearchParams({ gmail: g, trxId: t });
-        const res = await fetch("/api/orders?" + qs.toString());
+        const qs = new URLSearchParams({ gmail: g, trxId: t, t: String(Date.now()) });
+        const res = await fetch("/api/orders?" + qs.toString(), { cache: "no-store" });
         if (res.ok) {
           const data = await res.json().catch(() => null);
           if (data && data.ok && Array.isArray(data.orders)) {

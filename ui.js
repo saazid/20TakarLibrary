@@ -41,7 +41,7 @@
                 <img src="assets/logo.jpg" alt="২০ টাকার লাইব্রেরি">
                 <span>২০ টাকার লাইব্রেরি</span>
               </div>
-              <p class="footer-desc">পড়ুন, জানুন, বড় হন... জ্ঞানই শক্তি। মাত্র ২০ টাকায় আপনার পছন্দের বাংলা ও ইসলামিক বইয়ের PDF সরাসরি আপনার Gmail-এ।</p>
+              <p class="footer-desc">পড়ুন, জানুন, বড় হন... জ্ঞানই শক্তি। বিজ্ঞান, প্রযুক্তি, ভূ-পরিবেশ, গবেষণা ও ক্যারিয়ার বিষয়ক বইয়ের PDF মাত্র ২০ টাকায়—সরাসরি আপনার Gmail-এ।</p>
               <div class="social-row">
                 <a class="social-btn" href="https://www.facebook.com/20TakarLibrary/" target="_blank" rel="noopener" aria-label="Facebook">
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M22 12a10 10 0 1 0-11.56 9.88v-6.99H7.9V12h2.54V9.8c0-2.5 1.49-3.89 3.77-3.89 1.09 0 2.24.2 2.24.2v2.46h-1.26c-1.24 0-1.63.77-1.63 1.56V12h2.78l-.44 2.89h-2.34v6.99A10 10 0 0 0 22 12z"/></svg>
@@ -347,12 +347,11 @@
   }
 
   const SECTION_GRADIENTS = {
-    islamic: ["#1b5e20", "#0d3311"],
-    bangla: ["#5b1fb5", "#17175c"],
-    thriller: ["#880e4f", "#311b92"],
-    kids: ["#e65100", "#bf360c"],
-    history_travel: ["#37474f", "#1c313a"],
-    self_dev: ["#4a148c", "#17175c"]
+    science: ["#1d4ed8", "#1e3a8a"],
+    technology: ["#4f46e5", "#312e81"],
+    "geo-environment": ["#047857", "#064e3b"],
+    research: ["#6d28d9", "#4c1d95"],
+    career: ["#b45309", "#78350f"]
   };
 
   function getBookCover(b) {
@@ -408,6 +407,7 @@
           <img src="${safeUrl(getBookCover(book))}" alt="">
           <div>
             <strong>${esc(book.name)}</strong>
+            <div class="modal-book-author">লেখক: ${esc(book.author || "অজানা লেখক")}</div>
             <div class="modal-book-cat">${esc(SECTIONS[book.section]?.name || "")}</div>
             <div class="modal-book-price">মূল্য: ২০ টাকা (PDF)</div>
           </div>

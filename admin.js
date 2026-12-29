@@ -3,8 +3,6 @@
   const adminApp = document.getElementById("admin-app");
   const dlg = document.getElementById("admin-dlg");
 
-  const CLOUDINARY_URL = "https://api.cloudinary.com/v1_1/w9zgpjap/image/upload";
-  const CLOUDINARY_PRESET = "library_covers";
   const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
   const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
@@ -25,28 +23,40 @@
     }
   }
 
+  // Signed, admin-only Cloudinary upload to folder "20takar-library"
   async function uploadToCloudinary(file, bookId) {
     validateImageFile(file);
+    if (!adminSessionToken) {
+      throw new Error("ছবি আপলোডের জন্য পুনরায় অ্যাডমিন লগইন করুন।");
+    }
+
+    const signRes = await fetch("/api/cloudinary-sign", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + adminSessionToken
+      },
+      body: JSON.stringify({ bookId: bookId || "" })
+    });
+    const signData = await signRes.json().catch(() => ({}));
+    if (!signRes.ok || !signData.ok || !signData.signature) {
+      throw new Error(signData.error || "নিরাপদ আপলোড সিগনেচার পাওয়া যায়নি।");
+    }
+
     const fd = new FormData();
     fd.append("file", file);
-    fd.append("upload_preset", CLOUDINARY_PRESET);
-    fd.append("folder", "20takar-library");
-    if (bookId) {
-      fd.append("tags", bookId);
-      fd.append("context", "book_id=" + bookId);
-    }
-    const res = await fetch(CLOUDINARY_URL, { method: "POST", body: fd });
-    const data = await res.json();
+    fd.append("api_key", signData.apiKey);
+    fd.append("timestamp", String(signData.timestamp));
+    fd.append("signature", signData.signature);
+    fd.append("folder", signData.folder);
+    if (signData.tags) fd.append("tags", signData.tags);
+    if (signData.context) fd.append("context", signData.context);
+
+    const uploadUrl = `https://api.cloudinary.com/v1_1/${encodeURIComponent(signData.cloudName)}/image/upload`;
+    const res = await fetch(uploadUrl, { method: "POST", body: fd });
+    const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.secure_url) {
-      const msg = (data.error && data.error.message) || "ছবি আপলোড করা যায়নি।";
-      if (/whitelisted for unsigned uploads/i.test(msg)) {
-        throw new Error("Cloudinary-তে 'library_covers' প্রিসেটটি Unsigned হিসেবে সেট করা নেই। Cloudinary Settings → Upload → Upload presets থেকে Signing Mode = Unsigned করে দিন।");
-      }
-      // Retry without tags/context if unsigned preset restricts those parameters
-      if (bookId && /tags|context|not allowed/i.test(msg)) {
-        return uploadToCloudinary(file, "");
-      }
-      throw new Error(msg);
+      throw new Error((data.error && data.error.message) || "ছবি আপলোড করা যায়নি।");
     }
     return data.secure_url;
   }
@@ -55,6 +65,7 @@
   let baseBooks = [];
   let baseReqs = [];
   let draftAdds = [];
+  let draftEdits = {};
   let draftDeletes = new Set();
   let draftCovers = {};
   let draftFeatured = {};
@@ -101,6 +112,7 @@
   function hasPendingChanges() {
     return (
       draftAdds.length > 0 ||
+      Object.keys(draftEdits).length > 0 ||
       draftDeletes.size > 0 ||
       Object.keys(draftCovers).length > 0 ||
       Object.keys(draftFeatured).length > 0 ||
@@ -114,6 +126,7 @@
   function pendingCount() {
     return (
       draftAdds.length +
+      Object.keys(draftEdits).length +
       draftDeletes.size +
       Object.keys(draftCovers).length +
       Object.keys(draftFeatured).length +
@@ -126,6 +139,7 @@
 
   function resetDraftState() {
     draftAdds = [];
+    draftEdits = {};
     draftDeletes = new Set();
     draftCovers = {};
     draftFeatured = {};
@@ -205,12 +219,16 @@
   }
 
   function getWorkingBooks() {
-    return [...draftAdds, ...baseBooks].map(b => ({
-      ...b,
-      cover: draftCovers[b.id] ? draftCovers[b.id].url : b.cover,
-      featured: draftFeatured[b.id] !== undefined ? draftFeatured[b.id] : Boolean(b.featured),
-      _pendingDelete: draftDeletes.has(b.id)
-    }));
+    return [...draftAdds, ...baseBooks].map(b => {
+      const edit = draftEdits[b.id] || {};
+      return {
+        ...b,
+        ...edit,
+        cover: draftCovers[b.id] ? draftCovers[b.id].url : (edit.cover !== undefined ? edit.cover : b.cover),
+        featured: draftFeatured[b.id] !== undefined ? draftFeatured[b.id] : (edit.featured !== undefined ? Boolean(edit.featured) : Boolean(b.featured)),
+        _pendingDelete: draftDeletes.has(b.id)
+      };
+    });
   }
 
   function getWorkingReqs() {
@@ -222,30 +240,48 @@
   }
 
   async function commitChanges() {
-    for (const addItem of draftAdds) {
-      await store.addBook(addItem.book, addItem.blob, addItem.coverUrl);
+    const hasBookChanges =
+      draftAdds.length > 0 ||
+      Object.keys(draftEdits).length > 0 ||
+      draftDeletes.size > 0 ||
+      Object.keys(draftCovers).length > 0 ||
+      Object.keys(draftFeatured).length > 0 ||
+      draftHighlightOrder !== null;
+
+    if (hasBookChanges) {
+      const addsPayload = draftAdds.map(a => ({
+        id: a.id,
+        section: a.section,
+        name: a.name,
+        author: a.author,
+        cover: draftCovers[a.id] ? draftCovers[a.id].url : (a.cover || a.coverUrl || ""),
+        pdf_link: a.pdf_link || "",
+        can_sell: true,
+        featured: draftFeatured[a.id] !== undefined ? draftFeatured[a.id] : Boolean(a.featured)
+      }));
+
+      const editsPayload = {};
+      const editedIds = new Set([
+        ...Object.keys(draftEdits),
+        ...Object.keys(draftCovers),
+        ...Object.keys(draftFeatured)
+      ]);
+      for (const id of editedIds) {
+        if (draftAdds.some(a => a.id === id) || draftDeletes.has(id)) continue;
+        const patch = { ...(draftEdits[id] || {}) };
+        if (draftCovers[id]) patch.cover = draftCovers[id].url;
+        if (draftFeatured[id] !== undefined) patch.featured = Boolean(draftFeatured[id]);
+        editsPayload[id] = patch;
+      }
+
+      await store.syncBooksToServer(adminSessionToken, {
+        adds: addsPayload,
+        edits: editsPayload,
+        deletes: Array.from(draftDeletes),
+        highlightOrder: draftHighlightOrder !== null ? draftHighlightOrder.slice() : undefined
+      });
     }
-    for (const id of draftDeletes) {
-      await store.delBook(id);
-    }
-    const coversPayload = {};
-    for (const [id, cov] of Object.entries(draftCovers)) {
-      await store.updateBookCover(id, cov.blob, cov.url);
-      coversPayload[id] = cov.url;
-    }
-    const featPayload = {};
-    for (const [id, feat] of Object.entries(draftFeatured)) {
-      await store.toggleFeatured(id, feat);
-      featPayload[id] = feat;
-    }
-    let orderPayload = null;
-    if (draftHighlightOrder !== null) {
-      orderPayload = draftHighlightOrder.slice();
-      store.saveHighlightOrder(orderPayload);
-    }
-    if (Object.keys(coversPayload).length || Object.keys(featPayload).length || orderPayload !== null) {
-      await store.syncOverridesToServer(adminSessionToken, coversPayload, featPayload, orderPayload);
-    }
+
     if (Object.keys(draftOrderStatuses).length) {
       const validUpdates = {};
       for (const [id, st] of Object.entries(draftOrderStatuses)) {
@@ -265,8 +301,28 @@
   }
 
   async function loadAndRender() {
-    [baseBooks, baseReqs] = await Promise.all([store.books(), store.reqs(adminSessionToken)]);
+    let bookLoadErr = "";
+    const [bRes, rRes] = await Promise.allSettled([
+      store.books(adminSessionToken),
+      store.reqs(adminSessionToken)
+    ]);
+    if (bRes.status === "fulfilled") {
+      baseBooks = bRes.value;
+    } else {
+      baseBooks = [];
+      bookLoadErr = "সার্ভার থেকে বইয়ের তালিকা লোড করা যায়নি।";
+    }
+    baseReqs = rRes.status === "fulfilled" ? rRes.value : [];
     renderDashboard();
+    if (bookLoadErr) {
+      const bar = document.getElementById("save-bar-top");
+      if (bar) {
+        const p = document.createElement("div");
+        p.className = "form-msg err";
+        p.textContent = bookLoadErr;
+        bar.appendChild(p);
+      }
+    }
   }
 
   function renderDashboard() {
@@ -367,34 +423,35 @@
           <div class="admin-grid">
             <form class="card-box" id="add-book-form">
               <h3>নতুন বই যোগ করুন</h3>
-              <label>লাইব্রেরি / ক্যাটাগরি ফোল্ডার
-                <select id="b-section" required>
+              <label>ক্যাটাগরি নির্বাচন করুন <span class="req-star" aria-hidden="true">*</span>
+                <select id="b-section" required aria-required="true">
+                  <option value="">— ক্যাটাগরি নির্বাচন করুন —</option>
                   ${Object.entries(SECTIONS).map(([k, s]) => `<option value="${k}">${esc(s.name)}</option>`).join("")}
                 </select>
               </label>
-              <label>বইয়ের নাম *
-                <input id="b-title" required maxlength="120" placeholder="যেমন: হিমু সমগ্র">
+              <label>বইয়ের নাম <span class="req-star" aria-hidden="true">*</span>
+                <input id="b-title" required aria-required="true" maxlength="150" placeholder="বইয়ের পূর্ণ নাম লিখুন">
               </label>
-              <label>লেখকের নাম (ঐচ্ছিক)
-                <input id="b-author" maxlength="80" placeholder="যেমন: হুমায়ূন আহমেদ">
+              <label>লেখকের নাম <span class="req-star" aria-hidden="true">*</span>
+                <input id="b-author" required aria-required="true" maxlength="100" placeholder="লেখকের নাম লিখুন">
               </label>
-              <label>প্রচ্ছদের ছবি আপলোড করুন (JPG, PNG, WEBP, GIF — সর্বোচ্চ ১০MB)
+              <label>প্রচ্ছদের ছবি আপলোড করুন (নিরাপদ signed upload — JPG, PNG, WEBP, GIF, সর্বোচ্চ ১০MB)
                 <input id="b-file" type="file" accept="image/*">
               </label>
               <p id="add-upload-status" class="form-msg" style="margin:-6px 0 10px;"></p>
-              <label>অথবা ছবির URL দিন (ঐচ্ছিক)
+              <label>অথবা ছবির URL দিন <span class="opt-tag">(ঐচ্ছিক)</span>
                 <input id="b-url" type="url" placeholder="https://example.com/cover.jpg">
               </label>
               <div id="cover-preview-wrap" style="display:none;margin-bottom:12px;">
                 <span style="font-size:0.85rem;color:var(--muted);display:block;margin-bottom:4px;">প্রচ্ছদ প্রিভিউ:</span>
                 <img id="cover-preview" src="" alt="প্রিভিউ" style="width:90px;height:120px;object-fit:cover;border-radius:8px;border:1px solid var(--border);">
               </div>
-              <label>PDF / Google Drive লিংক (ঐচ্ছিক)
+              <label>PDF / Google Drive লিংক <span class="opt-tag">(ঐচ্ছিক)</span>
                 <input id="b-pdf" type="url" placeholder="https://drive.google.com/...">
               </label>
               <label class="checkbox-row">
                 <input id="b-featured" type="checkbox">
-                <span>হাইলাইটেড / বেস্ট সেলিং (জনপ্রিয় বই সমগ্র-তে দেখান)</span>
+                <span>জনপ্রিয় বই হিসেবে হাইলাইট করুন (Highlight as popular)</span>
               </label>
               <button type="submit" id="add-draft-btn" class="btn btn-full">তালিকায় যোগ করুন (খসড়া)</button>
               <p id="add-book-msg" class="form-msg"></p>
@@ -713,17 +770,26 @@
     renderUsersList();
 
     // === Books Tab Logic ===
+    const sectionSelect = document.getElementById("b-section");
     const fileInput = document.getElementById("b-file");
     const urlInput = document.getElementById("b-url");
     const previewWrap = document.getElementById("cover-preview-wrap");
     const previewImg = document.getElementById("cover-preview");
     const uploadStatus = document.getElementById("add-upload-status");
     const addDraftBtn = document.getElementById("add-draft-btn");
+    const addBookMsg = document.getElementById("add-book-msg");
     let uploadedDataUrl = "";
 
     fileInput.addEventListener("change", async () => {
       const f = fileInput.files[0];
       if (!f) return;
+      if (!sectionSelect.value || !SECTIONS[sectionSelect.value]) {
+        fileInput.value = "";
+        uploadStatus.className = "form-msg err";
+        uploadStatus.textContent = "ছবি আপলোড করার আগে অনুগ্রহ করে ক্যাটাগরি নির্বাচন করুন।";
+        sectionSelect.focus();
+        return;
+      }
       uploadStatus.className = "form-msg";
       uploadStatus.textContent = "⏳ ছবি আপলোড হচ্ছে...";
       addDraftBtn.disabled = true;
@@ -734,7 +800,7 @@
         previewImg.src = secureUrl;
         previewWrap.style.display = "block";
         uploadStatus.className = "form-msg ok";
-        uploadStatus.textContent = "✓ ছবি আপলোড সম্পন্ন! (Cloudinary)";
+        uploadStatus.textContent = "✓ ছবি নিরাপদে আপলোড সম্পন্ন! (Cloudinary Signed)";
       } catch (err) {
         uploadStatus.className = "form-msg err";
         uploadStatus.textContent = err.message || "আপলোড ব্যর্থ হয়েছে। আবার চেষ্টা করুন।";
@@ -754,18 +820,44 @@
       e.preventDefault();
       const title = document.getElementById("b-title").value.trim();
       const author = document.getElementById("b-author").value.trim();
-      const section = document.getElementById("b-section").value;
+      const section = sectionSelect.value.trim();
       const pdfLink = document.getElementById("b-pdf").value.trim();
       const isFeatured = document.getElementById("b-featured").checked;
       const urlVal = urlInput.value.trim();
-      const finalCover = uploadedDataUrl || urlVal || makeCoverSvg(title, author || "২০ টাকার লাইব্রেরি", "#5b1fb5", "#17175c");
+
+      if (!section || !SECTIONS[section]) {
+        if (addBookMsg) {
+          addBookMsg.className = "form-msg err";
+          addBookMsg.textContent = "অনুগ্রহ করে একটি ক্যাটাগরি নির্বাচন করুন।";
+        }
+        sectionSelect.focus();
+        return;
+      }
+      if (!title) {
+        if (addBookMsg) {
+          addBookMsg.className = "form-msg err";
+          addBookMsg.textContent = "অনুগ্রহ করে বইয়ের নাম লিখুন।";
+        }
+        document.getElementById("b-title").focus();
+        return;
+      }
+      if (!author) {
+        if (addBookMsg) {
+          addBookMsg.className = "form-msg err";
+          addBookMsg.textContent = "অনুগ্রহ করে লেখকের নাম লিখুন।";
+        }
+        document.getElementById("b-author").focus();
+        return;
+      }
+
+      const finalCover = uploadedDataUrl || urlVal || makeCoverSvg(title, author, "#4f46e5", "#17175c");
       const newId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
 
       const bookObj = {
         id: newId,
         section,
         name: title,
-        author: author || "২০ টাকার লাইব্রেরি",
+        author,
         pdf_link: pdfLink,
         can_sell: true,
         featured: isFeatured
@@ -859,13 +951,14 @@
                 <input type="checkbox" data-feat-id="${esc(b.id)}" ${b.featured ? "checked" : ""}>
                 <span>হাইলাইটেড</span>
               </label>
+              <button type="button" class="btn btn-sm" data-edit-id="${esc(b.id)}">সম্পাদনা</button>
               <button type="button" class="btn btn-sm" data-cover-id="${esc(b.id)}">প্রচ্ছদ</button>
               <button type="button" class="btn btn-sm btn-yellow" data-view-id="${esc(b.id)}">দেখুন</button>
               <button type="button" class="btn btn-sm btn-danger" data-del-id="${esc(b.id)}">মুছুন</button>
             `}
           </div>
         </div>
-      `).join("") + (!isHighlightMode && baseFiltered.length > 50 ? `<p style="color:var(--muted);font-size:0.85rem;text-align:center;">আরও ${baseFiltered.length - 50}টি বই আছে — খুঁজতে উপরের সার্চ বক্স ব্যবহার করুন।</p>` : "") : `<p style="color:var(--muted);">কোনো বই পাওয়া যায়নি।</p>`);
+      `).join("") + (!isHighlightMode && baseFiltered.length > 50 ? `<p style="color:var(--muted);font-size:0.85rem;text-align:center;">আরও ${baseFiltered.length - 50}টি বই আছে — খুঁজতে উপরের সার্চ বক্স ব্যবহার করুন।</p>` : "") : `<p style="color:var(--muted);padding:16px 0;text-align:center;">এখনো কোনো বই যোগ করা হয়নি।</p>`);
 
       if (canReorder) {
         listEl.querySelectorAll("[data-hl-up]").forEach(btn => {
@@ -920,6 +1013,140 @@
           });
         });
       }
+
+      listEl.querySelectorAll("[data-edit-id]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const b = books.find(x => x.id === btn.dataset.editId);
+          if (!b) return;
+          let editCoverUrl = b.cover || "";
+          dlg.innerHTML = `
+            <div class="modal-head">
+              <h2>বই সম্পাদনা করুন</h2>
+              <button type="button" class="modal-close" id="edit-close" aria-label="বন্ধ করুন">✕</button>
+            </div>
+            <div class="modal-body">
+              <form id="edit-book-form">
+                <label>ক্যাটাগরি <span class="req-star" aria-hidden="true">*</span>
+                  <select id="e-section" required aria-required="true">
+                    <option value="">— ক্যাটাগরি নির্বাচন করুন —</option>
+                    ${Object.entries(SECTIONS).map(([k, s]) => `<option value="${k}" ${b.section === k ? "selected" : ""}>${esc(s.name)}</option>`).join("")}
+                  </select>
+                </label>
+                <label>বইয়ের নাম <span class="req-star" aria-hidden="true">*</span>
+                  <input id="e-title" required maxlength="150" value="${esc(b.name || "")}">
+                </label>
+                <label>লেখকের নাম <span class="req-star" aria-hidden="true">*</span>
+                  <input id="e-author" required maxlength="100" value="${esc(b.author || "")}">
+                </label>
+                <label>প্রচ্ছদের ছবি পরিবর্তন (নিরাপদ signed upload — সর্বোচ্চ ১০MB)
+                  <input id="e-file" type="file" accept="image/*">
+                </label>
+                <p id="e-upload-status" class="form-msg" style="margin:-6px 0 10px;"></p>
+                <label>অথবা ছবির URL <span class="opt-tag">(ঐচ্ছিক)</span>
+                  <input id="e-url" type="url" value="${/^https?:\/\//i.test(b.cover || "") ? esc(b.cover) : ""}" placeholder="https://example.com/cover.jpg">
+                </label>
+                <img id="e-prev" src="${esc(getThumb(b))}" alt="" style="width:96px;height:130px;object-fit:cover;border-radius:8px;margin:4px auto 12px;border:1px solid var(--border);">
+                <label>PDF / Google Drive লিংক <span class="opt-tag">(ঐচ্ছিক)</span>
+                  <input id="e-pdf" type="url" value="${esc(b.pdf_link || "")}" placeholder="https://drive.google.com/...">
+                </label>
+                <label class="checkbox-row">
+                  <input id="e-featured" type="checkbox" ${b.featured ? "checked" : ""}>
+                  <span>জনপ্রিয় বই হিসেবে হাইলাইট করুন (Highlight as popular)</span>
+                </label>
+              </form>
+            </div>
+            <div class="modal-footer">
+              <p id="e-err" class="form-msg"></p>
+              <button type="submit" form="edit-book-form" id="edit-save-btn" class="btn btn-full">খসড়ায় সংরক্ষণ করুন</button>
+            </div>
+          `;
+          document.getElementById("edit-close").addEventListener("click", () => dlg.close());
+          const eStatus = document.getElementById("e-upload-status");
+          const eUrl = document.getElementById("e-url");
+          const ePrev = document.getElementById("e-prev");
+          const eSave = document.getElementById("edit-save-btn");
+          const eErr = document.getElementById("e-err");
+
+          document.getElementById("e-file").addEventListener("change", async ev => {
+            const f = ev.target.files[0];
+            if (!f) return;
+            const sec = document.getElementById("e-section").value;
+            if (!sec || !SECTIONS[sec]) {
+              ev.target.value = "";
+              eStatus.className = "form-msg err";
+              eStatus.textContent = "ছবি আপলোড করার আগে অনুগ্রহ করে ক্যাটাগরি নির্বাচন করুন।";
+              return;
+            }
+            eStatus.className = "form-msg";
+            eStatus.textContent = "⏳ ছবি আপলোড হচ্ছে...";
+            eSave.disabled = true;
+            try {
+              const secureUrl = await uploadToCloudinary(f, b.id);
+              editCoverUrl = secureUrl;
+              eUrl.value = secureUrl;
+              ePrev.src = secureUrl;
+              eStatus.className = "form-msg ok";
+              eStatus.textContent = "✓ ছবি নিরাপদে আপলোড সম্পন্ন! (Cloudinary Signed)";
+            } catch (err) {
+              eStatus.className = "form-msg err";
+              eStatus.textContent = err.message || "আপলোড ব্যর্থ হয়েছে।";
+            } finally {
+              eSave.disabled = false;
+            }
+          });
+
+          eUrl.addEventListener("input", () => {
+            if (eUrl.value.trim()) {
+              editCoverUrl = eUrl.value.trim();
+              ePrev.src = editCoverUrl;
+            }
+          });
+
+          document.getElementById("edit-book-form").addEventListener("submit", ev => {
+            ev.preventDefault();
+            const sec = document.getElementById("e-section").value.trim();
+            const name = document.getElementById("e-title").value.trim();
+            const author = document.getElementById("e-author").value.trim();
+            const pdf_link = document.getElementById("e-pdf").value.trim();
+            const featured = document.getElementById("e-featured").checked;
+            const finalCover = editCoverUrl || eUrl.value.trim() || b.cover || makeCoverSvg(name, author, "#4f46e5", "#17175c");
+
+            if (!sec || !SECTIONS[sec]) {
+              eErr.className = "form-msg err";
+              eErr.textContent = "অনুগ্রহ করে একটি বৈধ ক্যাটাগরি নির্বাচন করুন।";
+              return;
+            }
+            if (!name || !author) {
+              eErr.className = "form-msg err";
+              eErr.textContent = "বইয়ের নাম এবং লেখকের নাম আবশ্যক।";
+              return;
+            }
+
+            const addIdx = draftAdds.findIndex(x => x.id === b.id);
+            if (addIdx !== -1) {
+              draftAdds[addIdx] = {
+                ...draftAdds[addIdx],
+                section: sec,
+                name,
+                author,
+                pdf_link,
+                featured,
+                cover: finalCover,
+                coverUrl: finalCover
+              };
+            } else {
+              draftEdits[b.id] = { section: sec, name, author, pdf_link, featured, cover: finalCover };
+              delete draftFeatured[b.id];
+              delete draftCovers[b.id];
+            }
+            lastSavedMsg = "";
+            dlg.close();
+            renderDashboard();
+          });
+
+          dlg.showModal();
+        });
+      });
 
       listEl.querySelectorAll("[data-feat-id]").forEach(chk => {
         chk.addEventListener("change", () => {

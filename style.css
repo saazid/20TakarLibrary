@@ -2283,3 +2283,109 @@ dialog::backdrop {
     justify-self: start;
   }
 }
+
+/* =========================================================
+   Rebrand Empty States, Author Display & 5-Category Responsive Grid
+   (320px, 375px, 768px, 1024px, 1440px)
+   ========================================================= */
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+.empty-state-box {
+  grid-column: 1 / -1;
+  background: #ffffff;
+  border: 1.5px dashed #c7d2fe;
+  border-radius: 16px;
+  padding: 36px 20px;
+  text-align: center;
+  max-width: 560px;
+  width: 100%;
+  margin: 8px auto;
+  box-sizing: border-box;
+}
+
+.empty-state-box .empty-icon {
+  font-size: 2.2rem;
+  line-height: 1;
+  margin-bottom: 10px;
+}
+
+.empty-state-box h3 {
+  margin: 0 0 8px;
+  color: var(--n);
+  font-size: 1.15rem;
+}
+
+.empty-state-box p {
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+.modal-book-author {
+  font-size: 0.86rem;
+  color: #475569;
+  font-weight: 500;
+  margin: 2px 0;
+  overflow-wrap: anywhere;
+}
+
+/* Balanced 5-category grid across all breakpoints */
+.cat-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+}
+
+.cat-grid .cat-card {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+@media (min-width: 640px) {
+  .cat-grid {
+    gap: 20px;
+  }
+  .cat-grid .cat-card {
+    width: calc(50% - 10px);
+  }
+}
+
+@media (min-width: 1024px) {
+  .cat-grid {
+    gap: 22px;
+  }
+  .cat-grid .cat-card {
+    width: calc(33.333% - 15px);
+  }
+}
+
+@media (max-width: 375px) {
+  .container {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .hero h1 {
+    font-size: 1.72rem;
+  }
+
+  .brand {
+    font-size: 0.98rem;
+  }
+
+  .brand img {
+    width: 34px;
+    height: 34px;
+  }
+
+  .btn-profile {
+    padding: 6px 10px;
+    font-size: 0.8rem;
+  }
+}
