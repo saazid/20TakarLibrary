@@ -1,321 +1,286 @@
 const crypto = require("crypto");
-const { verifyToken, getKvConfig } = require("./_auth");
+const { verifyToken } = require("./_auth");
+const {
+  IS_PREVIEW,
+  ENV_PREFIX,
+  getCloudinaryConfig,
+  verifyBuyerSession,
+  cldReadRawJson,
+  cldWriteRawJson,
+  cldDeleteRaw,
+  cldReadAllRawByPrefix,
+  getClientIp,
+  checkRateLimit,
+  parseJsonBody
+} = require("./_cld");
 
-const IS_PREVIEW = process.env.VERCEL_ENV === "preview";
-const ORDERS_KV_KEY = IS_PREVIEW ? "20tl:orders_list_preview" : "20tl:orders_list";
-const CLOUDINARY_RAW_PUBLIC_ID = IS_PREVIEW
-  ? "20takar-library/orders_db_preview.json"
-  : "20takar-library/orders_db.json";
-
-function getCloudinaryConfig() {
-  const cloudName = (process.env.CLOUDINARY_CLOUD_NAME || "").trim();
-  const apiKey = (process.env.CLOUDINARY_API_KEY || "").trim();
-  const apiSecret = (process.env.CLOUDINARY_API_SECRET || "").trim();
-  return cloudName && apiKey && apiSecret ? { cloudName, apiKey, apiSecret } : null;
-}
-
-function sha1Sign(params, apiSecret) {
-  const toSign = Object.keys(params)
-    .sort()
-    .map(k => `${k}=${params[k]}`)
-    .join("&") + apiSecret;
-  return crypto.createHash("sha1").update(toSign).digest("hex");
-}
+const STATUS_LABELS = {
+  received: "গ্রহণ করা হয়েছে",
+  verifying: "পেমেন্ট যাচাই চলছে",
+  confirmed: "পেমেন্ট নিশ্চিত",
+  delivered: "ইমেইলে পাঠানো হয়েছে",
+  cancelled: "বাতিল"
+};
 
 function normalizeStatus(st) {
-  const s = String(st || "pending").trim().toLowerCase();
-  if (s === "done" || s === "delivered") return "delivered";
-  if (s === "verified" || s === "confirmed") return "confirmed";
+  const s = String(st || "received").trim().toLowerCase();
+  if (s === "verifying") return "verifying";
+  if (s === "confirmed" || s === "verified") return "confirmed";
+  if (s === "delivered" || s === "done") return "delivered";
   if (s === "cancelled" || s === "canceled") return "cancelled";
-  return "pending";
+  return "received";
+}
+
+function sanitizeOrderId(raw) {
+  return String(raw || "").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
 }
 
 function normalizeOrder(raw) {
   const o = raw || {};
-  const id = String(o.id || crypto.randomUUID()).trim();
-  const bookId = String(o.bookId || o.book_id || "").trim();
-  const bookTitle = String(o.bookTitle || o.book_title || "").trim();
-  const customerName = String(o.customerName || o.name || "").trim();
-  const email = String(o.email || o.gmail || "").trim().toLowerCase();
-  const phone = String(o.phone || "").trim();
-  const trxId = String(o.trxId || o.trx_id || "").trim();
-  const paymentMethod = String(o.payment_method || o.paymentMethod || "bkash").trim().toLowerCase() === "nagad" ? "nagad" : "bkash";
-  const amount = Number(o.amount || o.price || 20) || 20;
-  const userId = o.user_id || o.userId || null;
-  const rawType = String(o.userType || o.order_type || (userId ? "registered" : "guest")).toLowerCase();
-  const userType = rawType === "registered" || Boolean(userId) ? "registered" : "guest";
+  const id = sanitizeOrderId(o.id) || crypto.randomUUID();
   const status = normalizeStatus(o.status);
   const createdAt = o.createdAt || o.created_at || new Date().toISOString();
+  const updatedAt = o.updatedAt || o.updated_at || createdAt;
+  const buyerId = o.buyerId || o.user_id || null;
+  const buyerName = String(o.buyerName || o.customerName || o.name || "").trim();
+  const buyerEmail = String(o.buyerEmail || o.email || o.gmail || "").trim().toLowerCase();
+  const buyerPhone = String(o.buyerPhone || o.phone || "").trim();
+  const bookId = String(o.bookId || o.book_id || "").trim();
+  const bookTitle = String(o.bookTitle || o.book_title || "").trim();
+  const paymentMethod = String(o.paymentMethod || o.payment_method || "bkash").trim().toLowerCase() === "nagad" ? "nagad" : "bkash";
+  const trxId = String(o.trxId || o.trx_id || "").trim();
+  const amount = Number(o.amount || o.price || 20) || 20;
+  const cancelReason = String(o.cancelReason || "").trim().slice(0, 200);
+  const statusHistory = Array.isArray(o.statusHistory) && o.statusHistory.length
+    ? o.statusHistory
+    : [{ status, label: STATUS_LABELS[status], reason: cancelReason, changedAt: createdAt }];
 
   return {
     id,
+    buyerId,
+    user_id: buyerId,
+    buyerName,
+    customerName: buyerName,
+    buyerEmail,
+    email: buyerEmail,
+    buyerPhone,
+    phone: buyerPhone,
     bookId,
     book_id: bookId,
     bookTitle,
-    customerName,
-    name: customerName,
-    email,
-    gmail: email,
-    phone,
+    paymentMethod,
+    payment_method: paymentMethod,
     trxId,
     trx_id: trxId,
-    payment_method: paymentMethod,
     amount,
-    price: amount,
-    userType,
-    order_type: userType,
-    user_id: userId,
     status,
+    statusLabel: STATUS_LABELS[status],
+    cancelReason,
+    statusHistory,
+    isLegacy: Boolean(o.isLegacy),
     createdAt,
-    created_at: createdAt
+    created_at: createdAt,
+    updatedAt
   };
-}
-
-// === KV / Upstash Redis Backend ===
-async function kvReadOrders(kv) {
-  const res = await fetch(`${kv.url}/get/${encodeURIComponent(ORDERS_KV_KEY)}`, {
-    headers: { Authorization: `Bearer ${kv.token}` }
-  });
-  if (!res.ok) return [];
-  const data = await res.json().catch(() => null);
-  if (!data || typeof data.result !== "string") return [];
-  try {
-    const parsed = JSON.parse(data.result);
-    return Array.isArray(parsed) ? parsed.map(normalizeOrder) : [];
-  } catch {
-    return [];
-  }
-}
-
-async function kvWriteOrders(kv, orders) {
-  const res = await fetch(`${kv.url}/set/${encodeURIComponent(ORDERS_KV_KEY)}`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${kv.token}`,
-      "Content-Type": "text/plain"
-    },
-    body: JSON.stringify(orders)
-  });
-  return res.ok;
-}
-
-// === Cloudinary Private Raw JSON Backend (fallback when KV is not configured) ===
-async function cloudinaryReadOrders(cld) {
-  const ts = Math.floor(Date.now() / 1000);
-  const params = {
-    public_id: CLOUDINARY_RAW_PUBLIC_ID,
-    timestamp: ts,
-    type: "private"
-  };
-  const sig = sha1Sign(params, cld.apiSecret);
-  const qs = new URLSearchParams({
-    api_key: cld.apiKey,
-    public_id: CLOUDINARY_RAW_PUBLIC_ID,
-    timestamp: String(ts),
-    type: "private",
-    signature: sig
-  });
-  const url = `https://api.cloudinary.com/v1_1/${encodeURIComponent(cld.cloudName)}/raw/download?${qs.toString()}`;
-  const res = await fetch(url);
-  if (res.status === 404) return [];
-  if (!res.ok) {
-    const txt = await res.text().catch(() => "");
-    if (/not found/i.test(txt)) return [];
-    throw new Error(`Cloudinary read failed (${res.status})`);
-  }
-  const text = await res.text();
-  try {
-    const parsed = JSON.parse(text);
-    return Array.isArray(parsed) ? parsed.map(normalizeOrder) : [];
-  } catch {
-    return [];
-  }
-}
-
-async function cloudinaryWriteOrders(cld, orders) {
-  const ts = Math.floor(Date.now() / 1000);
-  const signParams = {
-    invalidate: "true",
-    overwrite: "true",
-    public_id: CLOUDINARY_RAW_PUBLIC_ID,
-    timestamp: ts,
-    type: "private"
-  };
-  const sig = sha1Sign(signParams, cld.apiSecret);
-  const fd = new FormData();
-  const blob = new Blob([JSON.stringify(orders)], { type: "application/json" });
-  fd.append("file", blob, "orders_db.json");
-  fd.append("api_key", cld.apiKey);
-  fd.append("timestamp", String(ts));
-  fd.append("public_id", CLOUDINARY_RAW_PUBLIC_ID);
-  fd.append("type", "private");
-  fd.append("overwrite", "true");
-  fd.append("invalidate", "true");
-  fd.append("signature", sig);
-
-  const url = `https://api.cloudinary.com/v1_1/${encodeURIComponent(cld.cloudName)}/raw/upload`;
-  const res = await fetch(url, { method: "POST", body: fd });
-  if (!res.ok) {
-    const txt = await res.text().catch(() => "");
-    throw new Error(`Cloudinary write failed (${res.status}): ${txt.slice(0, 200)}`);
-  }
-  return true;
-}
-
-function getActiveBackend() {
-  const kv = getKvConfig();
-  if (kv) return { type: "kv", cfg: kv };
-  const cld = getCloudinaryConfig();
-  if (cld) return { type: "cloudinary", cfg: cld };
-  return null;
-}
-
-async function readAllOrders(backend) {
-  if (backend.type === "kv") return kvReadOrders(backend.cfg);
-  return cloudinaryReadOrders(backend.cfg);
-}
-
-async function writeAllOrders(backend, orders) {
-  if (backend.type === "kv") return kvWriteOrders(backend.cfg, orders);
-  return cloudinaryWriteOrders(backend.cfg, orders);
-}
-
-function parseBody(req) {
-  if (!req.body) return {};
-  if (typeof req.body === "string") {
-    try {
-      return JSON.parse(req.body);
-    } catch {
-      return null;
-    }
-  }
-  return req.body;
 }
 
 function getBearerToken(req) {
-  const h = String((req.headers && req.headers.authorization) || "");
-  return h.startsWith("Bearer ") ? h.slice(7).trim() : "";
+  const authHeader = String((req.headers && req.headers.authorization) || "");
+  return authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
 }
 
 module.exports = async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
   res.setHeader("Pragma", "no-cache");
+  res.setHeader("Expires", "0");
 
-  const backend = getActiveBackend();
-  if (!backend) {
-    return res.status(503).json({
-      ok: false,
-      persistent: false,
-      error: "No persistent order storage configured (set KV_REST_API_URL/KV_REST_API_TOKEN or CLOUDINARY_* env vars)."
-    });
+  const cld = getCloudinaryConfig();
+  if (!cld) {
+    return res.status(503).json({ ok: false, error: "Order storage is not configured." });
   }
 
+  const ordersPrefix = `${ENV_PREFIX}/orders/`;
+  const ordersFolder = `${ENV_PREFIX}/orders`;
+
   try {
-    // GET: Admin gets all orders; Guest gets exact gmail+trxId match; Reader gets exact email orders
+    // GET: Admin gets all orders (including unlinked legacy order on production);
+    //      Buyer gets ONLY their own orders (enforced by server session).
     if (req.method === "GET") {
-      const orders = await readAllOrders(backend);
-      const token = getBearerToken(req);
-      const isAdmin = Boolean(token && verifyToken(token));
+      const isAdmin = Boolean(verifyToken(getBearerToken(req)));
+      const buyerSession = !isAdmin ? verifyBuyerSession(req, cld) : null;
 
-      if (isAdmin) {
-        return res.status(200).json({ ok: true, persistent: true, backend: backend.type, orders });
+      if (!isAdmin && !buyerSession) {
+        return res.status(401).json({ ok: false, error: "অর্ডার দেখতে অনুগ্রহ করে লগইন করুন।" });
       }
 
-      const gmail = String((req.query && (req.query.gmail || req.query.email)) || "").trim().toLowerCase();
-      const trxId = String((req.query && (req.query.trxId || req.query.trx_id)) || "").trim().toLowerCase();
+      const rawOrders = await cldReadAllRawByPrefix(cld, ordersPrefix);
+      let orders = rawOrders.map(normalizeOrder);
 
-      if (gmail && trxId) {
-        const matched = orders.filter(o =>
-          (o.email || "").toLowerCase() === gmail &&
-          (o.trxId || "").toLowerCase() === trxId
-        );
-        return res.status(200).json({ ok: true, persistent: true, backend: backend.type, orders: matched });
+      // Keep existing legacy order in production visible to Admin only (never exposed to buyers)
+      if (isAdmin && !IS_PREVIEW) {
+        const legacyList = await cldReadRawJson(cld, "20takar-library/orders_db.json").catch(() => null);
+        if (Array.isArray(legacyList)) {
+          const seenIds = new Set(orders.map(o => o.id));
+          for (const leg of legacyList) {
+            const norm = normalizeOrder({ ...leg, buyerId: null, isLegacy: true });
+            if (!seenIds.has(norm.id)) {
+              orders.push(norm);
+            }
+          }
+        }
       }
 
-      if (gmail && req.query && req.query.scope === "user") {
-        const matched = orders.filter(o => (o.email || "").toLowerCase() === gmail);
-        return res.status(200).json({ ok: true, persistent: true, backend: backend.type, orders: matched });
+      if (!isAdmin && buyerSession) {
+        orders = orders.filter(o => o.buyerId && String(o.buyerId) === String(buyerSession.buyerId));
       }
 
-      return res.status(401).json({ ok: false, error: "Unauthorized" });
+      orders.sort((a, b) => Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0));
+
+      return res.status(200).json({
+        ok: true,
+        scope: IS_PREVIEW ? "preview" : "production",
+        orders
+      });
     }
 
-    // POST: Create new order (both registered users and guests)
+    // POST: Must be logged in as a buyer
     if (req.method === "POST") {
-      const body = parseBody(req);
-      if (!body) return res.status(400).json({ ok: false, error: "Invalid JSON payload" });
+      const buyerSession = verifyBuyerSession(req, cld);
+      if (!buyerSession) {
+        return res.status(401).json({ ok: false, error: "অর্ডার করার আগে অনুগ্রহ করে লগইন করুন।" });
+      }
 
+      const ip = getClientIp(req);
+      const rl = await checkRateLimit(cld, `order:${buyerSession.buyerId}:${ip}`, 6, 10 * 60 * 1000);
+      if (!rl.allowed) {
+        return res.status(429).json({ ok: false, error: "অনেকগুলো অর্ডার একসাথে করা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।" });
+      }
+
+      const body = parseJsonBody(req);
+      if (!body) {
+        return res.status(400).json({ ok: false, error: "Invalid JSON payload" });
+      }
+
+      const bookId = String(body.bookId || body.book_id || "").trim();
+      const bookTitle = String(body.bookTitle || "").trim().slice(0, 160);
       const rawMethod = String(body.payment_method || body.paymentMethod || "").trim().toLowerCase();
+      const trxId = String(body.trxId || body.trx_id || "").trim().slice(0, 60);
+      const buyerName = String(body.buyerName || body.customerName || buyerSession.name || "").trim().slice(0, 80);
+      const buyerEmail = String(buyerSession.email || "").trim().toLowerCase();
+      const buyerPhone = String(body.phone || body.buyerPhone || buyerSession.phone || "").trim().slice(0, 20);
+
+      if (!bookId || !bookTitle) {
+        return res.status(400).json({ ok: false, error: "বইয়ের তথ্য সঠিক নয়।" });
+      }
       if (rawMethod !== "bkash" && rawMethod !== "nagad") {
         return res.status(400).json({ ok: false, error: "অনুগ্রহ করে পেমেন্ট মাধ্যম (bKash বা Nagad) নির্বাচন করুন।" });
       }
-
-      const order = normalizeOrder({ ...body, payment_method: rawMethod, status: "pending" });
-      if (!order.customerName || order.customerName.length < 2) {
-        return res.status(400).json({ ok: false, error: "অনুগ্রহ করে আপনার সঠিক নাম লিখুন।" });
-      }
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(order.email)) {
-        return res.status(400).json({ ok: false, error: "অনুগ্রহ করে সঠিক ইমেইল (Gmail) ঠিকানা লিখুন।" });
-      }
-      if (!order.trxId || order.trxId.length < 4) {
+      if (!trxId || trxId.length < 4) {
         return res.status(400).json({ ok: false, error: "অনুগ্রহ করে সঠিক ট্রানজ্যাকশন আইডি (TrxID) লিখুন।" });
       }
 
-      const orders = await readAllOrders(backend);
-      const deduped = orders.filter(o => o.id !== order.id);
-      const next = [order, ...deduped];
-      await writeAllOrders(backend, next);
+      const nowIso = new Date().toISOString();
+      const orderId = sanitizeOrderId(body.id) || crypto.randomUUID();
+      const order = normalizeOrder({
+        id: orderId,
+        buyerId: buyerSession.buyerId,
+        buyerName: buyerName || buyerSession.name,
+        buyerEmail,
+        buyerPhone,
+        bookId,
+        bookTitle,
+        paymentMethod: rawMethod,
+        trxId,
+        amount: 20,
+        status: "received",
+        cancelReason: "",
+        statusHistory: [
+          { status: "received", label: STATUS_LABELS.received, reason: "", changedAt: nowIso }
+        ],
+        createdAt: nowIso,
+        updatedAt: nowIso
+      });
 
-      return res.status(201).json({ ok: true, persistent: true, backend: backend.type, order });
+      // Each order is stored as its own file — concurrent orders never overwrite each other
+      await cldWriteRawJson(cld, `${ordersPrefix}${order.id}.json`, ordersFolder, order);
+
+      return res.status(201).json({ ok: true, order });
     }
 
-    // PATCH: Admin updates order status (single or batch)
+    // PATCH: Admin manually updates order status (+ optional cancel reason)
     if (req.method === "PATCH") {
       if (!verifyToken(getBearerToken(req))) {
         return res.status(401).json({ ok: false, error: "Unauthorized" });
       }
-      const body = parseBody(req);
-      if (!body) return res.status(400).json({ ok: false, error: "Invalid JSON payload" });
 
-      const updates = body.updates && typeof body.updates === "object"
-        ? body.updates
-        : (body.id && body.status ? { [body.id]: body.status } : {});
+      const body = parseJsonBody(req);
+      if (!body) {
+        return res.status(400).json({ ok: false, error: "Invalid JSON payload" });
+      }
 
-      const orders = await readAllOrders(backend);
-      const next = orders.map(o =>
-        updates[o.id] !== undefined ? { ...o, status: normalizeStatus(updates[o.id]) } : o
-      );
-      await writeAllOrders(backend, next);
+      const id = sanitizeOrderId(body.id);
+      if (!id) {
+        return res.status(400).json({ ok: false, error: "Order id is required" });
+      }
 
-      return res.status(200).json({ ok: true, persistent: true, backend: backend.type, orders: next });
+      const nextStatus = normalizeStatus(body.status);
+      const cancelReason = nextStatus === "cancelled"
+        ? String(body.cancelReason || body.reason || "").trim().slice(0, 200)
+        : "";
+
+      const publicId = `${ordersPrefix}${id}.json`;
+      const existing = await cldReadRawJson(cld, publicId);
+      if (!existing) {
+        return res.status(404).json({ ok: false, error: "অর্ডারটি পাওয়া যায়নি (পুরোনো অর্ডার এখানে সম্পাদনাযোগ্য নয়)।" });
+      }
+
+      const norm = normalizeOrder(existing);
+      const nowIso = new Date().toISOString();
+      const history = Array.isArray(norm.statusHistory) ? norm.statusHistory.slice() : [];
+      history.push({
+        status: nextStatus,
+        label: STATUS_LABELS[nextStatus],
+        reason: cancelReason,
+        changedAt: nowIso
+      });
+
+      const updated = normalizeOrder({
+        ...norm,
+        status: nextStatus,
+        cancelReason,
+        statusHistory: history,
+        updatedAt: nowIso
+      });
+
+      await cldWriteRawJson(cld, publicId, ordersFolder, updated);
+      return res.status(200).json({ ok: true, order: updated });
     }
 
-    // DELETE: Admin deletes order(s)
+    // DELETE: Admin deletes an order file
     if (req.method === "DELETE") {
       if (!verifyToken(getBearerToken(req))) {
         return res.status(401).json({ ok: false, error: "Unauthorized" });
       }
-      const body = parseBody(req) || {};
+
+      const body = parseJsonBody(req) || {};
       const ids = Array.isArray(body.ids)
-        ? body.ids
-        : (body.id ? [body.id] : (req.query && req.query.id ? [req.query.id] : []));
-      const delSet = new Set(ids.map(String));
+        ? body.ids.map(sanitizeOrderId).filter(Boolean)
+        : (body.id ? [sanitizeOrderId(body.id)] : (req.query && req.query.id ? [sanitizeOrderId(req.query.id)] : []));
 
-      const orders = await readAllOrders(backend);
-      const next = orders.filter(o => !delSet.has(o.id));
-      await writeAllOrders(backend, next);
+      if (!ids.length) {
+        return res.status(400).json({ ok: false, error: "Order id required" });
+      }
 
-      return res.status(200).json({ ok: true, persistent: true, backend: backend.type, orders: next });
+      await Promise.all(
+        ids.map(id => cldDeleteRaw(cld, `${ordersPrefix}${id}.json`).catch(() => false))
+      );
+
+      return res.status(200).json({ ok: true, deletedIds: ids });
     }
 
     res.setHeader("Allow", "GET, POST, PATCH, DELETE");
     return res.status(405).json({ ok: false, error: "Method Not Allowed" });
   } catch (err) {
-    return res.status(500).json({
-      ok: false,
-      persistent: true,
-      backend: backend.type,
-      error: err.message || "Order storage error"
-    });
+    return res.status(500).json({ ok: false, error: "অর্ডার প্রক্রিয়া করা যায়নি। আবার চেষ্টা করুন।" });
   }
 };

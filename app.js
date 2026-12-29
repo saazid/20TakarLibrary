@@ -1,13 +1,13 @@
 (function () {
   const { SECTIONS, store, esc } = window.LibraryApp;
-  const { renderNavbar, renderFooter, bindNavbarEvents, renderBookCard, openBuyModal, renderOrderTrackerCard, formatRemaining12h } = window.LibraryUI;
+  const { renderNavbar, renderFooter, bindNavbarEvents, renderBookCard, openBuyModal, renderOrderTrackerCard } = window.LibraryUI;
 
   const navRoot = document.getElementById("nav-root");
   const app = document.getElementById("app");
   const footerRoot = document.getElementById("footer-root");
 
   let allBooks = [];
-  let timerInterval = 0;
+  let pollTimer = 0;
 
   if (location.hash === "#admin") {
     location.replace("admin.html");
@@ -22,8 +22,8 @@
     const btn = document.getElementById("nav-profile-btn");
     const mobLink = document.getElementById("mobile-profile-link");
     const user = store.getCurrentUser();
-    if (btn) btn.textContent = user ? `👤 ${user.name.split(" ")[0]}` : "অ্যাকাউন্ট / লগইন";
-    if (mobLink) mobLink.textContent = user ? `👤 ${user.name} (পাঠক অ্যাকাউন্ট)` : "👤 অ্যাকাউন্ট খুলুন / লগইন করুন";
+    if (btn) btn.textContent = user ? `👤 ${user.name.split(" ")[0]}` : "লগইন / অ্যাকাউন্ট";
+    if (mobLink) mobLink.textContent = user ? `👤 ${user.name} (লগইন করা)` : "👤 লগইন / নতুন অ্যাকাউন্ট";
   }
 
   function renderPage() {
@@ -192,21 +192,29 @@
     document.querySelectorAll("[data-buy-id]").forEach(btn => {
       btn.addEventListener("click", () => {
         const book = allBooks.find(x => x.id === btn.dataset.buyId);
-        if (book) openBuyModal(book, renderProfileSection);
+        if (book) {
+          openBuyModal(
+            book,
+            () => renderProfileSection(false),
+            () => {
+              updateNavProfile();
+              renderProfileSection(false);
+            }
+          );
+        }
       });
     });
 
     renderProfileSection();
   }
 
-  function startLiveTimers() {
-    clearInterval(timerInterval);
-    timerInterval = window.setInterval(() => {
-      document.querySelectorAll("[data-order-created]").forEach(el => {
-        const created = el.getAttribute("data-order-created");
-        if (created) el.textContent = "⏱️ " + formatRemaining12h(created);
-      });
-    }, 1000);
+  function startOrderPolling() {
+    clearInterval(pollTimer);
+    pollTimer = window.setInterval(() => {
+      if (document.visibilityState === "visible" && store.getCurrentUser()) {
+        renderProfileSection(false);
+      }
+    }, 20000);
   }
 
   async function renderProfileSection(scrollIntoView = false) {
@@ -216,7 +224,7 @@
 
     const user = store.getCurrentUser();
     if (!user) {
-      clearInterval(timerInterval);
+      clearInterval(pollTimer);
       profileSec.hidden = true;
       profileSec.style.display = "none";
       container.innerHTML = "";
@@ -225,8 +233,12 @@
 
     profileSec.hidden = false;
     profileSec.style.display = "block";
-    const reqs = await store.reqs(null, user.email);
-    const myOrders = store.getUserOrders(user, reqs);
+    let myOrders = [];
+    try {
+      myOrders = await store.reqs();
+    } catch {
+      myOrders = [];
+    }
 
     container.className = "user-dashboard";
     container.innerHTML = `
@@ -235,25 +247,23 @@
           <div class="user-avatar">${esc(user.name.charAt(0))}</div>
           <div>
             <h3 style="margin:0 0 4px;">স্বাগতম, ${esc(user.name)}! 👋</h3>
-            <div class="user-meta-line">📧 ${esc(user.email)} • 📱 ${esc(user.phone)}</div>
+            <div class="user-meta-line">📧 ${esc(user.email)}${user.phone ? ` • 📱 ${esc(user.phone)}` : ""}</div>
           </div>
         </div>
         <div class="dashboard-actions">
-          <span class="badge-done">মোট কেনা বই: ${myOrders.length}টি</span>
+          <span class="badge-done">মোট অর্ডার: ${myOrders.length}টি</span>
+          <a href="orders.html" class="btn btn-yellow btn-sm">আমার অর্ডার পাতা →</a>
           <button type="button" id="user-logout-btn" class="btn btn-danger btn-sm">লগআউট</button>
         </div>
       </div>
 
       <div class="purchased-section">
         <div class="purchased-head">
-          <h3>আমার কেনা পিডিএফসমূহ (My Purchased PDFs)</h3>
-          <p>আপনার Gmail (${esc(user.email)}) দিয়ে কেনা সব বই ও ৬–১২ ঘণ্টার লাইভ ডেলিভারি ট্র্যাকার।</p>
+          <h3>আমার অর্ডার সমূহ</h3>
+          <p>আপনার অর্ডারের স্ট্যাটাস প্রতি ২০ সেকেন্ডে স্বয়ংক্রিয়ভাবে আপডেট হয়।</p>
         </div>
         ${myOrders.length
-          ? `<div class="orders-grid">${myOrders.map(o => {
-              const book = allBooks.find(b => b.id === o.book_id);
-              return renderOrderTrackerCard(o, book);
-            }).join("")}</div>`
+          ? `<div class="orders-grid">${myOrders.map(o => renderOrderTrackerCard(o, allBooks.find(b => b.id === o.bookId))).join("")}</div>`
           : `<div class="card-box empty-orders-box" style="text-align:center;">
               <p style="color:var(--muted);margin:0 0 14px;font-size:1rem;">আপনার এখনো কোনো অর্ডার নেই। বই কিনতে লাইব্রেরি ঘুরে দেখুন!</p>
               <a href="#categories" class="btn btn-yellow btn-sm">বই দেখুন →</a>
@@ -261,12 +271,12 @@
       </div>
     `;
 
-    document.getElementById("user-logout-btn").addEventListener("click", () => {
-      store.logoutUser();
+    document.getElementById("user-logout-btn").addEventListener("click", async () => {
+      await store.logoutUser();
       updateNavProfile();
       renderProfileSection(false);
     });
-    startLiveTimers();
+    startOrderPolling();
 
     if (scrollIntoView) {
       profileSec.scrollIntoView({ behavior: "smooth" });
@@ -274,6 +284,7 @@
   }
 
   async function init() {
+    await store.fetchSession();
     try {
       allBooks = await store.books();
     } catch {

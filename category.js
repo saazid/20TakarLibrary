@@ -38,7 +38,12 @@
     grid.querySelectorAll("[data-buy-id]").forEach(btn => {
       btn.addEventListener("click", () => {
         const book = categoryBooks.find(x => x.id === btn.dataset.buyId);
-        if (book) openBuyModal(book);
+        if (book) {
+          openBuyModal(book, null, () => {
+            navRoot.innerHTML = renderNavbar("index.html");
+            bindNavbarEvents();
+          });
+        }
       });
     });
 
@@ -56,9 +61,13 @@
   }
 
   async function init() {
+    await store.fetchSession();
     navRoot.innerHTML = renderNavbar("index.html");
     footerRoot.innerHTML = renderFooter();
-    bindNavbarEvents();
+    bindNavbarEvents(() => {
+      navRoot.innerHTML = renderNavbar("index.html");
+      bindNavbarEvents();
+    });
 
     try {
       const allBooks = await store.books();

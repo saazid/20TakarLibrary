@@ -65,9 +65,6 @@ function validateAndNormalizeBook(raw, existing) {
   const cover = b.cover !== undefined
     ? sanitizeUrl(b.cover, true)
     : (existing ? sanitizeUrl(existing.cover, true) : "");
-  const pdfLink = b.pdf_link !== undefined
-    ? sanitizeUrl(b.pdf_link, false)
-    : (existing ? sanitizeUrl(existing.pdf_link, false) : "");
   const featured = b.featured !== undefined ? Boolean(b.featured) : (existing ? Boolean(existing.featured) : false);
   const canSell = b.can_sell !== undefined ? Boolean(b.can_sell) : (existing ? Boolean(existing.can_sell) : true);
   const createdAt = (existing && existing.created_at) || b.created_at || new Date().toISOString();
@@ -82,9 +79,6 @@ function validateAndNormalizeBook(raw, existing) {
   if (!author || author.length < 1) {
     return { error: "অনুগ্রহ করে লেখকের নাম লিখুন।" };
   }
-  if (b.pdf_link && !pdfLink) {
-    return { error: "PDF লিংকটি অবশ্যই http:// বা https:// দিয়ে শুরু হতে হবে।" };
-  }
 
   return {
     book: {
@@ -93,7 +87,6 @@ function validateAndNormalizeBook(raw, existing) {
       name,
       author,
       cover,
-      pdf_link: pdfLink,
       can_sell: canSell,
       featured,
       created_at: createdAt,

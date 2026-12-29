@@ -48,7 +48,7 @@
     fd.append("api_key", signData.apiKey);
     fd.append("timestamp", String(signData.timestamp));
     fd.append("signature", signData.signature);
-    fd.append("folder", signData.folder);
+    fd.append("asset_folder", signData.asset_folder || "20takar-library");
     if (signData.tags) fd.append("tags", signData.tags);
     if (signData.context) fd.append("context", signData.context);
 
@@ -61,50 +61,55 @@
     return data.secure_url;
   }
 
-  // Draft / staging state (committed only when Admin clicks "সেভ করুন")
+  // Draft / staging state for books (committed only when Admin clicks "সেভ করুন")
   let baseBooks = [];
   let baseReqs = [];
+  let baseBuyers = [];
   let draftAdds = [];
   let draftEdits = {};
   let draftDeletes = new Set();
   let draftCovers = {};
   let draftFeatured = {};
   let draftHighlightOrder = null;
-  let draftOrderStatuses = {};
-  let draftOrderDeletes = new Set();
-  let draftUserDeletes = new Set();
   let lastSavedMsg = "";
   let loginNoticeMsg = "";
   let activeTab = "orders"; // "orders" | "users" | "books" | "security"
+  let adminPollTimer = 0;
 
   // Persistent filter states across re-renders
   let orderSearch = "";
   let orderStatusFilter = "all";
-  let orderTypeFilter = "all";
   let userSearch = "";
   let bookSearch = "";
   let bookCatFilter = "all";
 
+  const STATUS_OPTIONS = [
+    { value: "received", label: "গ্রহণ করা হয়েছে" },
+    { value: "verifying", label: "পেমেন্ট যাচাই চলছে" },
+    { value: "confirmed", label: "পেমেন্ট নিশ্চিত" },
+    { value: "delivered", label: "ইমেইলে পাঠানো হয়েছে" },
+    { value: "cancelled", label: "বাতিল" }
+  ];
+
   function normalizeStatus(st) {
-    const s = (st || "pending").toLowerCase();
-    if (s === "done" || s === "delivered") return "delivered";
-    if (s === "verified" || s === "confirmed") return "confirmed";
-    if (s === "cancelled") return "cancelled";
-    return "pending";
+    const s = String(st || "received").trim().toLowerCase();
+    if (s === "verifying") return "verifying";
+    if (s === "confirmed" || s === "verified") return "confirmed";
+    if (s === "delivered" || s === "done") return "delivered";
+    if (s === "cancelled" || s === "canceled") return "cancelled";
+    return "received";
   }
 
   function statusLabelBn(st) {
     const s = normalizeStatus(st);
-    if (s === "delivered") return "✅ পাঠানো হয়েছে (Delivered)";
-    if (s === "confirmed") return "✓ নিশ্চিত (Confirmed)";
-    if (s === "cancelled") return "✕ বাতিল (Cancelled)";
-    return "⏳ অপেক্ষমাণ (Pending)";
+    const found = STATUS_OPTIONS.find(o => o.value === s);
+    return found ? found.label : "গ্রহণ করা হয়েছে";
   }
 
   function statusBadgeClass(st) {
     const s = normalizeStatus(st);
     if (s === "delivered") return "badge-done";
-    if (s === "confirmed") return "badge-verified";
+    if (s === "confirmed" || s === "verifying") return "badge-verified";
     if (s === "cancelled") return "badge-cancelled";
     return "badge-pending";
   }
@@ -116,10 +121,7 @@
       draftDeletes.size > 0 ||
       Object.keys(draftCovers).length > 0 ||
       Object.keys(draftFeatured).length > 0 ||
-      draftHighlightOrder !== null ||
-      Object.keys(draftOrderStatuses).length > 0 ||
-      draftOrderDeletes.size > 0 ||
-      draftUserDeletes.size > 0
+      draftHighlightOrder !== null
     );
   }
 
@@ -130,10 +132,7 @@
       draftDeletes.size +
       Object.keys(draftCovers).length +
       Object.keys(draftFeatured).length +
-      (draftHighlightOrder !== null ? 1 : 0) +
-      Object.keys(draftOrderStatuses).length +
-      draftOrderDeletes.size +
-      draftUserDeletes.size
+      (draftHighlightOrder !== null ? 1 : 0)
     );
   }
 
@@ -144,9 +143,6 @@
     draftCovers = {};
     draftFeatured = {};
     draftHighlightOrder = null;
-    draftOrderStatuses = {};
-    draftOrderDeletes = new Set();
-    draftUserDeletes = new Set();
   }
 
   function isLoggedIn() {
@@ -232,11 +228,7 @@
   }
 
   function getWorkingReqs() {
-    return baseReqs.map(r => ({
-      ...r,
-      status: draftOrderStatuses[r.id] !== undefined ? draftOrderStatuses[r.id] : r.status,
-      _pendingDelete: draftOrderDeletes.has(r.id)
-    }));
+    return baseReqs.slice();
   }
 
   async function commitChanges() {
@@ -255,7 +247,6 @@
         name: a.name,
         author: a.author,
         cover: draftCovers[a.id] ? draftCovers[a.id].url : (a.cover || a.coverUrl || ""),
-        pdf_link: a.pdf_link || "",
         can_sell: true,
         featured: draftFeatured[a.id] !== undefined ? draftFeatured[a.id] : Boolean(a.featured)
       }));
@@ -282,29 +273,46 @@
       });
     }
 
-    if (Object.keys(draftOrderStatuses).length) {
-      const validUpdates = {};
-      for (const [id, st] of Object.entries(draftOrderStatuses)) {
-        if (!draftOrderDeletes.has(id)) validUpdates[id] = st;
-      }
-      await store.batchUpdateReqStatuses(validUpdates, adminSessionToken);
-    }
-    if (draftOrderDeletes.size) {
-      await store.batchDelReqs(Array.from(draftOrderDeletes), adminSessionToken);
-    }
-    for (const id of draftUserDeletes) {
-      store.delUser(id);
-    }
     resetDraftState();
     lastSavedMsg = "✓ সফলভাবে সেভ হয়েছে! লাইভ ওয়েবসাইটে সব পরিবর্তন যুক্ত হয়েছে।";
     await loadAndRender();
   }
 
+  async function refreshOrdersAndBuyersOnly() {
+    if (!isLoggedIn()) return;
+    if (dlg && dlg.open) return;
+    const active = document.activeElement;
+    if (active && adminApp.contains(active) && active.matches("input, select, textarea")) {
+      return;
+    }
+    try {
+      const [reqs, buyers] = await Promise.all([
+        store.reqs(adminSessionToken),
+        store.fetchBuyers(adminSessionToken)
+      ]);
+      baseReqs = reqs;
+      baseBuyers = buyers;
+      if (!hasPendingChanges() && (activeTab === "orders" || activeTab === "users")) {
+        renderDashboard();
+      }
+    } catch {}
+  }
+
+  function startAdminPolling() {
+    clearInterval(adminPollTimer);
+    adminPollTimer = window.setInterval(() => {
+      if (document.visibilityState === "visible" && isLoggedIn()) {
+        refreshOrdersAndBuyersOnly();
+      }
+    }, 20000);
+  }
+
   async function loadAndRender() {
     let bookLoadErr = "";
-    const [bRes, rRes] = await Promise.allSettled([
+    const [bRes, rRes, uRes] = await Promise.allSettled([
       store.books(adminSessionToken),
-      store.reqs(adminSessionToken)
+      store.reqs(adminSessionToken),
+      store.fetchBuyers(adminSessionToken)
     ]);
     if (bRes.status === "fulfilled") {
       baseBooks = bRes.value;
@@ -313,7 +321,9 @@
       bookLoadErr = "সার্ভার থেকে বইয়ের তালিকা লোড করা যায়নি।";
     }
     baseReqs = rRes.status === "fulfilled" ? rRes.value : [];
+    baseBuyers = uRes.status === "fulfilled" ? uRes.value : [];
     renderDashboard();
+    startAdminPolling();
     if (bookLoadErr) {
       const bar = document.getElementById("save-bar-top");
       if (bar) {
@@ -329,12 +339,11 @@
     const books = getWorkingBooks();
     const activeBooksCount = books.filter(b => !b._pendingDelete).length;
     const reqs = getWorkingReqs();
-    const users = store.getUsers().filter(u => !draftUserDeletes.has(u.id));
+    const users = baseBuyers.slice();
     const findBook = id => books.find(b => b.id === id);
-    const bookTitle = id => esc(findBook(id)?.name || "মুছে ফেলা বই");
     const dirty = hasPendingChanges();
     const pCount = pendingCount();
-    const pendingOrdersCount = reqs.filter(r => normalizeStatus(r.status) === "pending").length;
+    const newOrdersCount = reqs.filter(r => normalizeStatus(r.status) === "received").length;
 
     adminApp.innerHTML = `
       <div class="container" style="padding:28px 16px 56px;">
@@ -362,7 +371,7 @@
 
         <div class="admin-stats">
           <div class="stat-card"><span>মোট বই</span><strong>${activeBooksCount}</strong></div>
-          <div class="stat-card"><span>মোট PDF অর্ডার (${pendingOrdersCount}টি অপেক্ষমাণ)</span><strong>${reqs.length}</strong></div>
+          <div class="stat-card"><span>মোট অর্ডার (${newOrdersCount}টি নতুন)</span><strong>${reqs.length}</strong></div>
           <div class="stat-card"><span>নিবন্ধিত পাঠক</span><strong>${users.length}</strong></div>
         </div>
 
@@ -374,29 +383,22 @@
           <button type="button" class="admin-tab ${activeTab === "security" ? "active" : ""}" data-admin-tab="security">🔐 সিকিউরিটি ও পাসওয়ার্ড</button>
         </div>
 
-        <!-- Tab 1: All Orders (Registered + Guest) -->
+        <!-- Tab 1: All Orders -->
         <section id="tab-panel-orders" style="display:${activeTab === "orders" ? "block" : "none"};">
           <div class="card-box">
             <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;">
               <div>
-                <h3 style="margin:0;">সকল PDF অর্ডার (রেজিস্টার্ড ও গেস্ট)</h3>
+                <h3 style="margin:0;">সকল অর্ডার (প্রতি ২০ সেকেন্ডে স্বয়ংক্রিয় আপডেট)</h3>
                 <small style="color:var(--muted);">bKash / Nagad নম্বর: <strong>01603012448</strong> • প্রতিটি বই ২০ টাকা</small>
               </div>
+              <button type="button" id="orders-refresh-btn" class="btn btn-sm btn-yellow">↻ রিফ্রেশ</button>
             </div>
 
             <div class="admin-filter-bar">
-              <input id="order-search-input" type="search" placeholder="🔍 Gmail, নাম, TrxID বা অর্ডার আইডি খুঁজুন..." value="${esc(orderSearch)}">
+              <input id="order-search-input" type="search" placeholder="🔍 Gmail, নাম, TrxID বা বইয়ের নাম খুঁজুন..." value="${esc(orderSearch)}">
               <select id="order-status-filter">
                 <option value="all" ${orderStatusFilter === "all" ? "selected" : ""}>সব স্ট্যাটাস</option>
-                <option value="pending" ${orderStatusFilter === "pending" ? "selected" : ""}>⏳ অপেক্ষমাণ (Pending)</option>
-                <option value="confirmed" ${orderStatusFilter === "confirmed" ? "selected" : ""}>✓ নিশ্চিত (Confirmed)</option>
-                <option value="delivered" ${orderStatusFilter === "delivered" ? "selected" : ""}>✅ পাঠানো হয়েছে (Delivered)</option>
-                <option value="cancelled" ${orderStatusFilter === "cancelled" ? "selected" : ""}>✕ বাতিল (Cancelled)</option>
-              </select>
-              <select id="order-type-filter">
-                <option value="all" ${orderTypeFilter === "all" ? "selected" : ""}>সব ধরন (ইউজার + গেস্ট)</option>
-                <option value="registered" ${orderTypeFilter === "registered" ? "selected" : ""}>রেজিস্টার্ড ইউজার</option>
-                <option value="guest" ${orderTypeFilter === "guest" ? "selected" : ""}>গেস্ট অর্ডার</option>
+                ${STATUS_OPTIONS.map(o => `<option value="${o.value}" ${orderStatusFilter === o.value ? "selected" : ""}>${esc(o.label)}</option>`).join("")}
               </select>
             </div>
 
@@ -446,9 +448,6 @@
                 <span style="font-size:0.85rem;color:var(--muted);display:block;margin-bottom:4px;">প্রচ্ছদ প্রিভিউ:</span>
                 <img id="cover-preview" src="" alt="প্রিভিউ" style="width:90px;height:120px;object-fit:cover;border-radius:8px;border:1px solid var(--border);">
               </div>
-              <label>PDF / Google Drive লিংক <span class="opt-tag">(ঐচ্ছিক)</span>
-                <input id="b-pdf" type="url" placeholder="https://drive.google.com/...">
-              </label>
               <label class="checkbox-row">
                 <input id="b-featured" type="checkbox">
                 <span>জনপ্রিয় বই হিসেবে হাইলাইট করুন (Highlight as popular)</span>
@@ -518,6 +517,7 @@
 
     // Logout & Save/Discard
     document.getElementById("admin-logout-btn").addEventListener("click", () => {
+      clearInterval(adminPollTimer);
       resetDraftState();
       setLoggedIn(false);
       renderLogin();
@@ -553,14 +553,13 @@
     // === Orders Tab Rendering ===
     function renderOrdersList() {
       const listEl = document.getElementById("admin-orders-list");
+      if (!listEl) return;
       const q = orderSearch.trim().toLowerCase();
       const filtered = reqs.filter(r => {
-        const isReg = store.isRegisteredOrder(r, users);
         const normSt = normalizeStatus(r.status);
         const matchStatus = orderStatusFilter === "all" || normSt === orderStatusFilter;
-        const matchType = orderTypeFilter === "all" || (orderTypeFilter === "registered" ? isReg : !isReg);
         const rName = (r.customerName || r.name || "").toLowerCase();
-        const rEmail = (r.email || r.gmail || "").toLowerCase();
+        const rEmail = (r.email || r.buyerEmail || r.gmail || "").toLowerCase();
         const rTrx = (r.trxId || r.trx_id || "").toLowerCase();
         const rTitle = (r.bookTitle || (findBook(r.bookId || r.book_id)?.name || "")).toLowerCase();
         const matchQ =
@@ -570,7 +569,7 @@
           rTrx.includes(q) ||
           rTitle.includes(q) ||
           (r.id || "").toLowerCase().includes(q);
-        return matchStatus && matchType && matchQ;
+        return matchStatus && matchQ;
       });
 
       if (!filtered.length) {
@@ -579,81 +578,115 @@
       }
 
       listEl.innerHTML = filtered.map(r => {
-        const isReg = store.isRegisteredOrder(r, users);
         const normSt = normalizeStatus(r.status);
+        const isNew = normSt === "received";
+        const isLegacy = !!r.legacy || (r.userType || "").toLowerCase() === "guest";
         const method = (r.payment_method || "bkash").toLowerCase() === "nagad" ? "Nagad" : "bKash";
         const created = r.createdAt || r.created_at || "";
         const dateStr = created ? new Date(created).toLocaleString("bn-BD") : "";
         const shortId = (r.id || "").slice(0, 8).toUpperCase();
-        const isModified = draftOrderStatuses[r.id] !== undefined;
-        const isDel = r._pendingDelete;
         const custName = r.customerName || r.name || "";
-        const custEmail = r.email || r.gmail || "";
+        const custEmail = r.email || r.buyerEmail || r.gmail || "";
         const custPhone = r.phone || "";
         const dispTitle = r.bookTitle || (findBook(r.bookId || r.book_id)?.name || "মুছে ফেলা বই");
         const trxVal = r.trxId || r.trx_id || "N/A";
         const priceVal = r.amount || r.price || 20;
+        const history = Array.isArray(r.statusHistory) ? r.statusHistory : [];
 
         return `
-          <article class="order-admin-card" style="${isDel ? 'opacity:0.55;background:#fef3f2;border-color:#ef4444;' : isModified ? 'border-color:var(--p);background:#faf7ff;' : ''}">
+          <article class="order-admin-card" style="${isNew ? 'border-color:#f59e0b;background:#fffdf5;' : ''}">
             <div class="order-admin-head">
               <div>
                 <span class="order-id-tag">#${esc(shortId)}</span>
-                <span class="${isReg ? 'badge-registered' : 'badge-guest'}">${isReg ? "রেজিস্টার্ড ইউজার" : "গেস্ট অর্ডার"}</span>
-                ${isDel ? `<span class="badge-cancelled" style="font-size:0.72rem;">মুছে ফেলা হবে</span>` : isModified ? `<span class="badge-pending" style="font-size:0.72rem;">অসংরক্ষিত</span>` : ""}
+                ${isNew ? `<span class="badge-new-order">🆕 নতুন অর্ডার</span>` : ""}
+                <span class="${isLegacy ? 'badge-guest' : 'badge-registered'}">${isLegacy ? "পুরোনো অর্ডার (অ্যাডমিন)" : "নিবন্ধিত ক্রেতা"}</span>
               </div>
               <small style="color:var(--muted);">${esc(dateStr)}</small>
             </div>
 
-            <div class="order-admin-body" style="${isDel ? 'text-decoration:line-through;' : ''}">
-              <div><strong>গ্রাহক:</strong> ${esc(custName)}${custPhone ? ` • 📞 ${esc(custPhone)}` : ""}</div>
-              <div><strong>Gmail:</strong> ${esc(custEmail)}</div>
+            <div class="order-admin-body">
+              <div><strong>ক্রেতা:</strong> ${esc(custName)}${custPhone ? ` • 📞 ${esc(custPhone)}` : ""}</div>
+              <div><strong>ইমেইল:</strong> ${esc(custEmail)}</div>
               <div><strong>বই:</strong> ${esc(dispTitle)} (<strong>${esc(String(priceVal))} টাকা</strong>)</div>
               <div><strong>পেমেন্ট:</strong> ${esc(method)} → 01603012448 • <strong>TrxID:</strong> <code>${esc(trxVal)}</code></div>
+              ${normSt === "cancelled" && r.cancelReason ? `<div class="order-cancel-box" style="margin-top:6px;"><strong>বাতিলের কারণ:</strong> ${esc(r.cancelReason)}</div>` : ""}
+              ${history.length ? `
+                <details class="order-history-details" style="margin-top:6px;">
+                  <summary style="cursor:pointer;font-size:0.82rem;color:var(--p);font-weight:600;">স্ট্যাটাস ইতিহাস (${history.length})</summary>
+                  <ul class="order-history-list">
+                    ${history.map(h => `<li><strong>${esc(statusLabelBn(h.status))}</strong> — <small>${esc(h.at ? new Date(h.at).toLocaleString("bn-BD") : "")}</small>${h.note ? ` (${esc(h.note)})` : ""}</li>`).join("")}
+                  </ul>
+                </details>
+              ` : ""}
             </div>
 
             <div class="order-admin-footer">
               <span class="${statusBadgeClass(normSt)}">${statusLabelBn(normSt)}</span>
-              ${isDel ? `
-                <button type="button" class="btn btn-sm btn-yellow" data-order-undo-id="${esc(r.id)}">↩ বাতিল / Undo</button>
-              ` : `
-                <div class="order-action-btns">
-                  <button type="button" class="btn-act btn-act-confirm" data-set-status="confirmed" data-order-id="${esc(r.id)}">✓ নিশ্চিত</button>
-                  <button type="button" class="btn-act btn-act-deliver" data-set-status="delivered" data-order-id="${esc(r.id)}">✅ পাঠানো হয়েছে</button>
-                  <button type="button" class="btn-act btn-act-cancel" data-set-status="cancelled" data-order-id="${esc(r.id)}">⚠ বাতিল</button>
-                  <button type="button" class="btn-act btn-act-delete" data-order-del-id="${esc(r.id)}">🗑 মুছুন</button>
-                </div>
-              `}
+              <div class="order-action-btns">
+                <select class="admin-status-select" data-order-status-select="${esc(r.id)}" aria-label="অর্ডার স্ট্যাটাস পরিবর্তন">
+                  ${STATUS_OPTIONS.map(opt => `<option value="${esc(opt.value)}" ${normSt === opt.value ? "selected" : ""}>${esc(opt.label)}</option>`).join("")}
+                </select>
+                <button type="button" class="btn-act btn-act-delete" data-order-del-id="${esc(r.id)}">🗑 মুছুন</button>
+              </div>
             </div>
           </article>
         `;
       }).join("");
 
-      listEl.querySelectorAll("[data-set-status]").forEach(btn => {
-        btn.addEventListener("click", () => {
-          draftOrderStatuses[btn.dataset.orderId] = btn.dataset.setStatus;
-          lastSavedMsg = "";
-          renderDashboard();
+      listEl.querySelectorAll("[data-order-status-select]").forEach(sel => {
+        sel.addEventListener("change", async () => {
+          const orderId = sel.dataset.orderStatusSelect;
+          const nextStatus = sel.value;
+          const prevOrder = reqs.find(x => x.id === orderId);
+          const prevStatus = prevOrder ? normalizeStatus(prevOrder.status) : "received";
+          let cancelReason = "";
+          if (nextStatus === "cancelled") {
+            const input = prompt("অর্ডার বাতিলের সংক্ষিপ্ত কারণ লিখুন (ক্রেতা দেখতে পাবেন):", prevOrder?.cancelReason || "");
+            if (input === null) {
+              sel.value = prevStatus;
+              return;
+            }
+            cancelReason = input.trim();
+          }
+          sel.disabled = true;
+          try {
+            const updated = await store.updateOrderStatus(orderId, nextStatus, cancelReason);
+            const idx = reqs.findIndex(x => x.id === orderId);
+            if (idx >= 0 && updated) reqs[idx] = updated;
+            lastSavedMsg = `অর্ডার #${orderId.slice(0, 8).toUpperCase()} স্ট্যাটাস আপডেট হয়েছে।`;
+            renderDashboard();
+          } catch (err) {
+            alert(err.message || "স্ট্যাটাস আপডেট করা যায়নি।");
+            sel.value = prevStatus;
+            sel.disabled = false;
+          }
         });
       });
 
       listEl.querySelectorAll("[data-order-del-id]").forEach(btn => {
-        btn.addEventListener("click", () => {
-          draftOrderDeletes.add(btn.dataset.orderDelId);
-          lastSavedMsg = "";
-          renderDashboard();
-        });
-      });
-
-      listEl.querySelectorAll("[data-order-undo-id]").forEach(btn => {
-        btn.addEventListener("click", () => {
-          draftOrderDeletes.delete(btn.dataset.orderUndoId);
-          lastSavedMsg = "";
-          renderDashboard();
+        btn.addEventListener("click", async () => {
+          if (!confirm("আপনি কি নিশ্চিতভাবে এই অর্ডারটি স্থায়ীভাবে মুছে ফেলতে চান?")) return;
+          btn.disabled = true;
+          try {
+            await store.delReq(btn.dataset.orderDelId);
+            reqs = reqs.filter(x => x.id !== btn.dataset.orderDelId);
+            lastSavedMsg = "অর্ডার মুছে ফেলা হয়েছে।";
+            renderDashboard();
+          } catch (err) {
+            alert(err.message || "অর্ডার মুছা যায়নি।");
+            btn.disabled = false;
+          }
         });
       });
     }
 
+    const refreshOrdersBtn = document.getElementById("orders-refresh-btn");
+    if (refreshOrdersBtn) {
+      refreshOrdersBtn.addEventListener("click", async () => {
+        refreshOrdersBtn.disabled = true;
+        await refreshOrdersAndBuyersOnly();
+      });
+    }
     document.getElementById("order-search-input").addEventListener("input", e => {
       orderSearch = e.target.value;
       renderOrdersList();
@@ -662,15 +695,20 @@
       orderStatusFilter = e.target.value;
       renderOrdersList();
     });
-    document.getElementById("order-type-filter").addEventListener("change", e => {
-      orderTypeFilter = e.target.value;
-      renderOrdersList();
-    });
     renderOrdersList();
 
     // === Users Tab Rendering ===
+    function getBuyerOrders(u) {
+      const uEmail = (u.email || "").toLowerCase();
+      return reqs.filter(o =>
+        (o.buyerId && o.buyerId === u.id) ||
+        (!o.legacy && (o.email || o.buyerEmail || "").toLowerCase() === uEmail)
+      );
+    }
+
     function renderUsersList() {
       const listEl = document.getElementById("admin-users-list");
+      if (!listEl) return;
       const q = userSearch.trim().toLowerCase();
       const filtered = users.filter(u =>
         !q ||
@@ -685,8 +723,8 @@
       }
 
       listEl.innerHTML = filtered.map(u => {
-        const uOrders = store.getUserOrders(u, reqs);
-        const createdStr = u.created_at ? new Date(u.created_at).toLocaleDateString("bn-BD") : "-";
+        const uOrders = getBuyerOrders(u);
+        const createdStr = (u.createdAt || u.created_at) ? new Date(u.createdAt || u.created_at).toLocaleDateString("bn-BD") : "-";
         return `
           <div class="admin-list-item user-profile-row" data-user-id="${esc(u.id)}">
             <div class="user-profile-info">
@@ -699,28 +737,17 @@
             <div class="user-profile-actions">
               <span class="badge-done">মোট অর্ডার: ${uOrders.length}টি</span>
               <button type="button" class="btn btn-sm btn-yellow" data-user-view="${esc(u.id)}">বিস্তারিত →</button>
-              <button type="button" class="btn-act btn-act-delete" data-user-del="${esc(u.id)}">🗑 রিমুভ করুন</button>
             </div>
           </div>
         `;
       }).join("");
 
-      listEl.querySelectorAll("[data-user-del]").forEach(btn => {
-        btn.addEventListener("click", e => {
-          e.stopPropagation();
-          if (!confirm("আপনি কি এই পাঠককে তালিকা থেকে রিমুভ করতে চান?")) return;
-          draftUserDeletes.add(btn.dataset.userDel);
-          lastSavedMsg = "";
-          renderDashboard();
-        });
-      });
-
       listEl.querySelectorAll("[data-user-id]").forEach(row => {
         row.addEventListener("click", () => {
           const u = users.find(x => x.id === row.dataset.userId);
           if (!u) return;
-          const uOrders = store.getUserOrders(u, reqs);
-          const createdStr = u.created_at ? new Date(u.created_at).toLocaleString("bn-BD") : "-";
+          const uOrders = getBuyerOrders(u);
+          const createdStr = (u.createdAt || u.created_at) ? new Date(u.createdAt || u.created_at).toLocaleString("bn-BD") : "-";
           dlg.innerHTML = `
             <div class="modal-head">
               <h2>পাঠক প্রোফাইল: ${esc(u.name)}</h2>
@@ -821,7 +848,6 @@
       const title = document.getElementById("b-title").value.trim();
       const author = document.getElementById("b-author").value.trim();
       const section = sectionSelect.value.trim();
-      const pdfLink = document.getElementById("b-pdf").value.trim();
       const isFeatured = document.getElementById("b-featured").checked;
       const urlVal = urlInput.value.trim();
 
@@ -858,7 +884,6 @@
         section,
         name: title,
         author,
-        pdf_link: pdfLink,
         can_sell: true,
         featured: isFeatured
       };
@@ -1046,9 +1071,6 @@
                   <input id="e-url" type="url" value="${/^https?:\/\//i.test(b.cover || "") ? esc(b.cover) : ""}" placeholder="https://example.com/cover.jpg">
                 </label>
                 <img id="e-prev" src="${esc(getThumb(b))}" alt="" style="width:96px;height:130px;object-fit:cover;border-radius:8px;margin:4px auto 12px;border:1px solid var(--border);">
-                <label>PDF / Google Drive লিংক <span class="opt-tag">(ঐচ্ছিক)</span>
-                  <input id="e-pdf" type="url" value="${esc(b.pdf_link || "")}" placeholder="https://drive.google.com/...">
-                </label>
                 <label class="checkbox-row">
                   <input id="e-featured" type="checkbox" ${b.featured ? "checked" : ""}>
                   <span>জনপ্রিয় বই হিসেবে হাইলাইট করুন (Highlight as popular)</span>
@@ -1107,7 +1129,6 @@
             const sec = document.getElementById("e-section").value.trim();
             const name = document.getElementById("e-title").value.trim();
             const author = document.getElementById("e-author").value.trim();
-            const pdf_link = document.getElementById("e-pdf").value.trim();
             const featured = document.getElementById("e-featured").checked;
             const finalCover = editCoverUrl || eUrl.value.trim() || b.cover || makeCoverSvg(name, author, "#4f46e5", "#17175c");
 
@@ -1129,13 +1150,12 @@
                 section: sec,
                 name,
                 author,
-                pdf_link,
                 featured,
                 cover: finalCover,
                 coverUrl: finalCover
               };
             } else {
-              draftEdits[b.id] = { section: sec, name, author, pdf_link, featured, cover: finalCover };
+              draftEdits[b.id] = { section: sec, name, author, featured, cover: finalCover };
               delete draftFeatured[b.id];
               delete draftCovers[b.id];
             }
@@ -1258,7 +1278,6 @@
               <img src="${esc(getThumb(b))}" alt="" style="width:160px;height:220px;object-fit:cover;border-radius:10px;margin:0 auto 12px;">
               <p><strong>ক্যাটাগরি:</strong> ${esc(SECTIONS[b.section]?.name || b.section)}</p>
               <p><strong>লেখক:</strong> ${esc(b.author || "২০ টাকার লাইব্রেরি")}</p>
-              ${b.pdf_link ? `<p><a href="${esc(b.pdf_link)}" target="_blank" rel="noopener" class="btn btn-sm">PDF লিংক খুলুন ↗</a></p>` : ""}
             </div>
           `;
           document.getElementById("view-close").addEventListener("click", () => dlg.close());

@@ -1,10 +1,43 @@
 (function (global) {
   const { SECTIONS, store, esc } = global.LibraryApp;
 
+  const ORDER_STEPS = [
+    { key: "received", label: "গ্রহণ করা হয়েছে" },
+    { key: "verifying", label: "পেমেন্ট যাচাই চলছে" },
+    { key: "confirmed", label: "পেমেন্ট নিশ্চিত" },
+    { key: "delivered", label: "ইমেইলে পাঠানো হয়েছে" }
+  ];
+
+  function normalizeOrderStatus(st) {
+    const s = String(st || "received").trim().toLowerCase();
+    if (s === "verifying") return "verifying";
+    if (s === "confirmed" || s === "verified") return "confirmed";
+    if (s === "delivered" || s === "done") return "delivered";
+    if (s === "cancelled" || s === "canceled") return "cancelled";
+    return "received";
+  }
+
+  function statusLabelBn(st) {
+    const s = normalizeOrderStatus(st);
+    if (s === "verifying") return "🔍 পেমেন্ট যাচাই চলছে";
+    if (s === "confirmed") return "✓ পেমেন্ট নিশ্চিত";
+    if (s === "delivered") return "✅ ইমেইলে পাঠানো হয়েছে";
+    if (s === "cancelled") return "✕ বাতিল";
+    return "⏳ গ্রহণ করা হয়েছে";
+  }
+
+  function statusBadgeClass(st) {
+    const s = normalizeOrderStatus(st);
+    if (s === "delivered") return "badge-done";
+    if (s === "confirmed" || s === "verifying") return "badge-verified";
+    if (s === "cancelled") return "badge-cancelled";
+    return "badge-pending";
+  }
+
   function renderNavbar(activeHrefPrefix = "") {
     const user = store.getCurrentUser();
-    const profileLabel = user ? `👤 ${esc(user.name.split(" ")[0])}` : "অ্যাকাউন্ট / লগইন";
-    const mobileProfileLabel = user ? `👤 ${esc(user.name)} (পাঠক অ্যাকাউন্ট)` : "👤 অ্যাকাউন্ট খুলুন / লগইন করুন";
+    const profileLabel = user ? `👤 ${esc(user.name.split(" ")[0])}` : "লগইন / অ্যাকাউন্ট";
+    const mobileProfileLabel = user ? `👤 ${esc(user.name)} (লগইন করা)` : "👤 লগইন / নতুন অ্যাকাউন্ট";
     return `
       <header class="navbar">
         <div class="container nav-inner">
@@ -17,6 +50,7 @@
             <a href="${activeHrefPrefix}#home">হোম</a>
             <a href="${activeHrefPrefix}#popular-books">জনপ্রিয় বই</a>
             <a href="${activeHrefPrefix}#categories">ক্যাটাগরি</a>
+            <a href="orders.html">আমার অর্ডার</a>
             <a href="${activeHrefPrefix}#about">আমাদের সম্পর্কে</a>
             <a href="#contact">যোগাযোগ</a>
             <a href="${activeHrefPrefix}#profile" class="mobile-user-item" id="mobile-profile-link">${mobileProfileLabel}</a>
@@ -56,9 +90,10 @@
             </div>
 
             <div>
-              <h4>ক্যাটাগরি সমূহ</h4>
+              <h4>ক্যাটাগরি ও লিংক</h4>
               <ul class="footer-links">
                 ${Object.values(SECTIONS).map(s => `<li><a href="${esc(s.page)}">${esc(s.name)}</a></li>`).join("")}
+                <li><a href="orders.html">আমার অর্ডার</a></li>
                 <li><a href="admin.html">অ্যাডমিন প্যানেল</a></li>
               </ul>
             </div>
@@ -111,7 +146,7 @@
           e.preventDefault();
           sec.scrollIntoView({ behavior: "smooth" });
         } else {
-          location.href = "index.html#profile";
+          location.href = "orders.html";
         }
       } else {
         e.preventDefault();
@@ -198,7 +233,7 @@
     syncViewport();
   }
 
-  function openAuthModal(onAuthSuccess) {
+  function openAuthModal(onAuthSuccess, noticeText) {
     const dlg = document.getElementById("dlg");
     if (!dlg) return;
 
@@ -208,48 +243,37 @@
         <button type="button" class="modal-close" id="auth-close" aria-label="বন্ধ করুন">✕</button>
       </div>
       <div class="modal-body auth-modal-body">
+        ${noticeText ? `<div class="auth-notice-banner">${esc(noticeText)}</div>` : ""}
         <div class="auth-tabs" role="tablist">
           <button type="button" class="auth-tab active" id="tab-login">লগইন</button>
-          <button type="button" class="auth-tab" id="tab-register">নতুন অ্যাকাউন্ট খুলুন</button>
-          <button type="button" class="auth-tab" id="tab-guest">অর্ডার ট্র্যাক</button>
+          <button type="button" class="auth-tab" id="tab-register">নতুন অ্যাকাউন্ট</button>
         </div>
 
         <form id="modal-login-form" class="auth-form">
-          <p class="auth-sub">আপনার কেনা সব PDF বই ও ৬–১২ ঘণ্টার অর্ডার স্ট্যাটাস দেখতে লগইন করুন।</p>
-          <label>📧 Gmail / ইমেইল
+          <p class="auth-sub">বই অর্ডার করতে ও আপনার অর্ডারের লাইভ স্ট্যাটাস দেখতে লগইন করুন।</p>
+          <label>📧 ইমেইল / Gmail <span class="req-star" aria-hidden="true">*</span>
             <input id="m-login-email" type="email" required placeholder="yourname@gmail.com">
           </label>
-          <label>🔑 পাসওয়ার্ড
+          <label>🔑 পাসওয়ার্ড <span class="req-star" aria-hidden="true">*</span>
             <input id="m-login-pass" type="password" required placeholder="আপনার পাসওয়ার্ড">
           </label>
           <p id="m-login-msg" class="form-msg"></p>
         </form>
 
         <form id="modal-reg-form" class="auth-form" style="display:none;">
-          <label>👤 আপনার পূর্ণ নাম
+          <label>👤 আপনার পূর্ণ নাম <span class="req-star" aria-hidden="true">*</span>
             <input id="m-reg-name" required maxlength="80" placeholder="যেমন: তানভীর আহমেদ">
           </label>
-          <label>📧 Gmail ঠিকানা (PDF কেনার সময় যেটি ব্যবহার করেন)
+          <label>📧 Gmail ঠিকানা (যেখানে বইয়ের অ্যাক্সেস পাবেন) <span class="req-star" aria-hidden="true">*</span>
             <input id="m-reg-email" type="email" required placeholder="yourname@gmail.com">
           </label>
-          <label>📱 ফোন নম্বর
-            <input id="m-reg-phone" type="tel" required placeholder="01XXXXXXXXX">
+          <label>📱 ফোন নম্বর <span class="opt-tag">(ঐচ্ছিক)</span>
+            <input id="m-reg-phone" type="tel" maxlength="20" placeholder="01XXXXXXXXX">
           </label>
-          <label>🔑 পাসওয়ার্ড
-            <input id="m-reg-pass" type="password" required minlength="4" placeholder="কমপক্ষে ৪ অক্ষর">
+          <label>🔑 পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর) <span class="req-star" aria-hidden="true">*</span>
+            <input id="m-reg-pass" type="password" required minlength="6" placeholder="কমপক্ষে ৬ অক্ষর">
           </label>
           <p id="m-reg-msg" class="form-msg"></p>
-        </form>
-
-        <form id="modal-guest-form" class="auth-form" style="display:none;">
-          <p class="auth-sub">অ্যাকাউন্ট না থাকলে আপনার Gmail ও Transaction ID (TrxID) দিয়ে অর্ডার স্ট্যাটাস দেখুন।</p>
-          <label>📧 Gmail ঠিকানা
-            <input id="m-gt-gmail" type="email" required placeholder="yourname@gmail.com">
-          </label>
-          <label>🧾 Transaction ID (TrxID)
-            <input id="m-gt-trx" required placeholder="যেমন: 9K7A2X5M1Q">
-          </label>
-          <div id="m-gt-result" style="margin-top:12px;"></div>
         </form>
       </div>
       <div class="modal-footer" id="auth-modal-footer">
@@ -261,43 +285,37 @@
 
     const tabLogin = document.getElementById("tab-login");
     const tabReg = document.getElementById("tab-register");
-    const tabGuest = document.getElementById("tab-guest");
     const fLogin = document.getElementById("modal-login-form");
     const fReg = document.getElementById("modal-reg-form");
-    const fGuest = document.getElementById("modal-guest-form");
     const authSubmitBtn = document.getElementById("auth-submit-btn");
 
     function setTab(which) {
       tabLogin.classList.toggle("active", which === "login");
       tabReg.classList.toggle("active", which === "reg");
-      tabGuest.classList.toggle("active", which === "guest");
       fLogin.style.display = which === "login" ? "block" : "none";
       fReg.style.display = which === "reg" ? "block" : "none";
-      fGuest.style.display = which === "guest" ? "block" : "none";
       if (which === "login") {
         authSubmitBtn.setAttribute("form", "modal-login-form");
         authSubmitBtn.className = "btn btn-yellow btn-full";
         authSubmitBtn.textContent = "লগইন করুন";
-      } else if (which === "reg") {
+      } else {
         authSubmitBtn.setAttribute("form", "modal-reg-form");
         authSubmitBtn.className = "btn btn-full";
         authSubmitBtn.textContent = "অ্যাকাউন্ট তৈরি করুন";
-      } else {
-        authSubmitBtn.setAttribute("form", "modal-guest-form");
-        authSubmitBtn.className = "btn btn-full";
-        authSubmitBtn.textContent = "অর্ডার খুঁজুন";
       }
     }
 
     tabLogin.addEventListener("click", () => setTab("login"));
     tabReg.addEventListener("click", () => setTab("reg"));
-    tabGuest.addEventListener("click", () => setTab("guest"));
 
-    fLogin.addEventListener("submit", e => {
+    fLogin.addEventListener("submit", async e => {
       e.preventDefault();
       const msg = document.getElementById("m-login-msg");
+      msg.textContent = "";
+      authSubmitBtn.disabled = true;
+      authSubmitBtn.textContent = "লগইন হচ্ছে...";
       try {
-        store.loginUser(
+        await store.loginUser(
           document.getElementById("m-login-email").value.trim(),
           document.getElementById("m-login-pass").value
         );
@@ -306,14 +324,20 @@
       } catch (err) {
         msg.className = "form-msg err";
         msg.textContent = err.message;
+      } finally {
+        authSubmitBtn.disabled = false;
+        if (tabLogin.classList.contains("active")) authSubmitBtn.textContent = "লগইন করুন";
       }
     });
 
-    fReg.addEventListener("submit", e => {
+    fReg.addEventListener("submit", async e => {
       e.preventDefault();
       const msg = document.getElementById("m-reg-msg");
+      msg.textContent = "";
+      authSubmitBtn.disabled = true;
+      authSubmitBtn.textContent = "তৈরি হচ্ছে...";
       try {
-        store.registerUser({
+        await store.registerUser({
           name: document.getElementById("m-reg-name").value.trim(),
           email: document.getElementById("m-reg-email").value.trim(),
           phone: document.getElementById("m-reg-phone").value.trim(),
@@ -324,22 +348,10 @@
       } catch (err) {
         msg.className = "form-msg err";
         msg.textContent = err.message;
+      } finally {
+        authSubmitBtn.disabled = false;
+        if (tabReg.classList.contains("active")) authSubmitBtn.textContent = "অ্যাকাউন্ট তৈরি করুন";
       }
-    });
-
-    fGuest.addEventListener("submit", async e => {
-      e.preventDefault();
-      const resBox = document.getElementById("m-gt-result");
-      const matches = await store.findOrder(
-        document.getElementById("m-gt-gmail").value,
-        document.getElementById("m-gt-trx").value
-      );
-      if (!matches.length) {
-        resBox.innerHTML = `<p class="form-msg err">এই Gmail এবং TrxID-এর কোনো অর্ডার পাওয়া যায়নি।</p>`;
-        return;
-      }
-      const books = await store.books();
-      resBox.innerHTML = matches.map(o => renderOrderTrackerCard(o, books.find(b => b.id === o.book_id))).join("");
     });
 
     dlg.showModal();
@@ -356,8 +368,8 @@
 
   function getBookCover(b) {
     if (b.cover) return b.cover;
-    const [bg1, bg2] = SECTION_GRADIENTS[b.section] || ["#5b1fb5", "#17175c"];
-    return global.LibraryApp.makeCoverSvg(b.name, b.author || "২০ টাকার লাইব্রেরি", bg1, bg2);
+    const [bg1, bg2] = SECTION_GRADIENTS[b.section] || ["#4f46e5", "#17175c"];
+    return global.LibraryApp.makeCoverSvg(b.name, b.author || "লেখক", bg1, bg2);
   }
 
   function safeUrl(u) {
@@ -381,7 +393,7 @@
         <div class="book-body">
           <span class="book-cat">${esc(catName)}</span>
           <h3 class="book-title">${esc(b.name)}</h3>
-          <p class="book-author">${esc(b.author || "২০ টাকার লাইব্রেরি")}</p>
+          <p class="book-author">${esc(b.author || "")}</p>
           <div class="book-footer">
             <span class="book-price">৳২০ <small>PDF</small></span>
             <button type="button" class="btn btn-sm" data-buy-id="${esc(b.id)}">Buy PDF</button>
@@ -391,10 +403,18 @@
     `;
   }
 
-  function openBuyModal(book, onOrderSuccess) {
+  function openBuyModal(book, onOrderSuccess, onAuthNeeded) {
+    const user = store.getCurrentUser();
+    if (!user) {
+      openAuthModal(() => {
+        if (typeof onAuthNeeded === "function") onAuthNeeded();
+        openBuyModal(book, onOrderSuccess, onAuthNeeded);
+      }, "অর্ডার করার আগে অনুগ্রহ করে লগইন করুন বা নতুন অ্যাকাউন্ট তৈরি করুন।");
+      return;
+    }
+
     const dlg = document.getElementById("dlg");
     if (!dlg) return;
-    const user = store.getCurrentUser();
     let selectedMethod = "bkash";
 
     dlg.innerHTML = `
@@ -407,7 +427,7 @@
           <img src="${safeUrl(getBookCover(book))}" alt="">
           <div>
             <strong>${esc(book.name)}</strong>
-            <div class="modal-book-author">লেখক: ${esc(book.author || "অজানা লেখক")}</div>
+            <div class="modal-book-author">লেখক: ${esc(book.author || "")}</div>
             <div class="modal-book-cat">${esc(SECTIONS[book.section]?.name || "")}</div>
             <div class="modal-book-price">মূল্য: ২০ টাকা (PDF)</div>
           </div>
@@ -415,13 +435,13 @@
 
         <form id="buy-form" novalidate>
           <label>আপনার পূর্ণ নাম <span class="req-star" aria-hidden="true">*</span>
-            <input id="buy-name" required aria-required="true" maxlength="80" value="${esc(user ? user.name : "")}" placeholder="আপনার নাম লিখুন">
+            <input id="buy-name" required aria-required="true" maxlength="80" value="${esc(user.name || "")}" placeholder="আপনার নাম লিখুন">
           </label>
-          <label>Gmail ঠিকানা (যেই ইমেইলে PDF পাবেন) <span class="req-star" aria-hidden="true">*</span>
-            <input id="buy-gmail" type="email" required aria-required="true" value="${esc(user ? user.email : "")}" placeholder="yourname@gmail.com">
+          <label>Gmail ঠিকানা (লগইন অ্যাকাউন্ট অনুযায়ী) <span class="req-star" aria-hidden="true">*</span>
+            <input id="buy-gmail" type="email" required readonly value="${esc(user.email || "")}" style="background:#f8fafc;color:#475569;">
           </label>
           <label>ফোন নম্বর <span class="opt-tag">(ঐচ্ছিক)</span>
-            <input id="buy-phone" type="tel" maxlength="20" value="${esc(user ? (user.phone || "") : "")}" placeholder="01XXXXXXXXX">
+            <input id="buy-phone" type="tel" maxlength="20" value="${esc(user.phone || "")}" placeholder="01XXXXXXXXX">
           </label>
 
           <div class="pay-label">পেমেন্ট মাধ্যম নির্বাচন করুন <span class="req-star" aria-hidden="true">*</span></div>
@@ -453,8 +473,8 @@
             </div>
           </div>
 
-          <label>ট্রানজ্যাকশন আইডি (TrxID) অথবা যে নম্বর থেকে টাকা পাঠিয়েছেন <span class="req-star" aria-hidden="true">*</span>
-            <input id="buy-trx" required aria-required="true" maxlength="60" placeholder="যেমন: 9K7A2X5M1Q অথবা 017XXXXXXXX" autocomplete="off">
+          <label>ট্রানজ্যাকশন আইডি (TrxID) <span class="req-star" aria-hidden="true">*</span>
+            <input id="buy-trx" required aria-required="true" maxlength="60" placeholder="যেমন: 9K7A2X5M1Q" autocomplete="off">
           </label>
         </form>
       </div>
@@ -512,7 +532,7 @@
       });
     });
 
-    [nameInput, gmailInput, trxInput].forEach(el => {
+    [nameInput, trxInput].forEach(el => {
       el.addEventListener("input", updateOrderSubmitState);
       el.addEventListener("change", updateOrderSubmitState);
     });
@@ -532,7 +552,6 @@
     document.getElementById("buy-form").addEventListener("submit", async ev => {
       ev.preventDefault();
       const name = (nameInput.value || "").trim();
-      const gmail = (gmailInput.value || "").trim().toLowerCase();
       const phone = (document.getElementById("buy-phone")?.value || "").trim();
       const method = getCheckedPayMethod();
       const trxId = (trxInput.value || "").trim();
@@ -543,13 +562,6 @@
         errEl.className = "form-msg err";
         errEl.textContent = "অনুগ্রহ করে আপনার সঠিক নাম লিখুন।";
         nameInput.focus();
-        updateOrderSubmitState();
-        return;
-      }
-      if (!EMAIL_RX.test(gmail)) {
-        errEl.className = "form-msg err";
-        errEl.textContent = "অনুগ্রহ করে সঠিক ইমেইল (Gmail) ঠিকানা লিখুন।";
-        gmailInput.focus();
         updateOrderSubmitState();
         return;
       }
@@ -575,31 +587,14 @@
       }
 
       try {
-        const nowIso = new Date().toISOString();
-        const userType = user ? "registered" : "guest";
-        const order = {
-          id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+        await store.addReq({
           bookId: book.id,
-          book_id: book.id,
           bookTitle: book.name,
-          customerName: name,
-          name,
-          email: gmail,
-          gmail,
+          buyerName: name,
           phone,
           trxId,
-          trx_id: trxId,
-          payment_method: selectedMethod,
-          amount: 20,
-          price: 20,
-          userType,
-          order_type: userType,
-          user_id: user ? user.id : null,
-          status: "pending",
-          createdAt: nowIso,
-          created_at: nowIso
-        };
-        await store.addReq(order);
+          paymentMethod: selectedMethod
+        });
         if (typeof onOrderSuccess === "function") onOrderSuccess();
 
         dlg.querySelector(".modal-body").innerHTML = `
@@ -608,22 +603,21 @@
             <h3>আপনার অর্ডারটি গ্রহণ করা হয়েছে!</h3>
             <p>বই: <strong>${esc(book.name)}</strong><br>মাধ্যম: <strong>${selectedMethod === "bkash" ? "bKash" : "Nagad"}</strong> (${esc(trxId)})</p>
             <div class="success-note">
-              পেমেন্ট যাচাই হওয়ার পর আপনার <strong>${esc(gmail)}</strong> ঠিকানায় PDF লিংক পাঠানো হবে। যেকোনো প্রয়োজনে WhatsApp করুন: <strong>+880 1603-012448</strong>
+              পেমেন্ট যাচাই হওয়ার পর আপনার <strong>${esc(user.email)}</strong> ঠিকানায় PDF পাঠানো হবে। <strong>“আমার অর্ডার”</strong> পাতায় লাইভ স্ট্যাটাস দেখতে পারবেন।
             </div>
           </div>
         `;
         const footer = document.getElementById("buy-modal-footer");
         if (footer) {
-          footer.innerHTML = `<button type="button" id="done-close" class="btn btn-full">ঠিক আছে</button>`;
-          document.getElementById("done-close").addEventListener("click", () => dlg.close());
+          footer.innerHTML = `<a href="orders.html" class="btn btn-yellow btn-full">আমার অর্ডার দেখুন →</a>`;
         }
-      } catch {
+      } catch (err) {
         if (submitBtn) {
           submitBtn.textContent = "অর্ডার কনফার্ম করুন";
           updateOrderSubmitState();
         }
         errEl.className = "form-msg err";
-        errEl.textContent = "অর্ডার পাঠানো যায়নি। আবার চেষ্টা করুন।";
+        errEl.textContent = err.message || "অর্ডার পাঠানো যায়নি। আবার চেষ্টা করুন।";
       }
     });
 
@@ -631,95 +625,48 @@
     bindModalViewportLock(dlg);
   }
 
-  function formatRemaining12h(createdAt) {
-    const start = Date.parse(createdAt) || Date.now();
-    const target = start + 12 * 3600 * 1000;
-    const diffSec = Math.max(0, Math.floor((target - Date.now()) / 1000));
-    if (diffSec === 0) return "সময়সীমা অতিক্রান্ত (WhatsApp-এ যোগাযোগ করুন)";
-    const h = String(Math.floor(diffSec / 3600)).padStart(2, "0");
-    const m = String(Math.floor((diffSec % 3600) / 60)).padStart(2, "0");
-    const s = String(diffSec % 60).padStart(2, "0");
-    return `${h}:${m}:${s} বাকি (৬–১২ ঘণ্টার মধ্যে ডেলিভারি)`;
-  }
-
-  function normalizeOrderStatus(st) {
-    const s = (st || "pending").toLowerCase();
-    if (s === "done" || s === "delivered") return "delivered";
-    if (s === "verified" || s === "confirmed") return "confirmed";
-    if (s === "cancelled") return "cancelled";
-    return "pending";
-  }
-
   function renderOrderTrackerCard(order, book) {
-    const status = normalizeOrderStatus(order.status);
-    const isCancelled = status === "cancelled";
-    const step1Done = !isCancelled;
-    const step2Done = status === "confirmed" || status === "delivered";
-    const step3Done = status === "delivered";
-    const step2Active = status === "pending";
-    const step3Active = status === "confirmed";
-
-    const catName = book ? (SECTIONS[book.section]?.name || book.section) : "লাইব্রেরি";
-    const coverSrc = book ? getBookCover(book) : "assets/logo.jpg";
+    const st = normalizeOrderStatus(order.status);
     const title = order.bookTitle || (book ? book.name : "বই");
-    const methodLabel = (order.payment_method || "bkash").toLowerCase() === "nagad" ? "Nagad" : "bKash";
-    const orderEmail = order.email || order.gmail || "";
-    const orderTrx = order.trxId || order.trx_id || "N/A";
+    const methodLabel = (order.paymentMethod || order.payment_method || "bkash").toLowerCase() === "nagad" ? "Nagad" : "bKash";
     const orderCreated = order.createdAt || order.created_at || "";
-    const dateStr = orderCreated ? new Date(orderCreated).toLocaleString("bn-BD") : "";
+    const dateStr = orderCreated ? new Date(orderCreated).toLocaleString("bn-BD") : "-";
+    const orderTrx = order.trxId || order.trx_id || "N/A";
+    const price = order.amount || 20;
 
-    const statusBadge =
-      status === "delivered"
-        ? `<span class="badge-done">✓ পাঠানো হয়েছে (Delivered)</span>`
-        : status === "confirmed"
-        ? `<span class="badge-verified">✓ নিশ্চিত (Confirmed)</span>`
-        : status === "cancelled"
-        ? `<span class="badge-cancelled">✕ বাতিল (Cancelled)</span>`
-        : `<span class="badge-pending">⏳ অপেক্ষমাণ (Pending)</span>`;
+    const currentStepIdx = ORDER_STEPS.findIndex(s => s.key === st);
 
     return `
-      <article class="order-card">
-        <div class="order-card-top">
-          <img class="order-cover" src="${safeUrl(coverSrc)}" alt="${esc(title)}">
-          <div class="order-meta">
-            <span class="book-cat">${esc(catName)}</span>
+      <article class="order-track-card">
+        <div class="order-track-head">
+          <div>
             <h4>${esc(title)}</h4>
-            <div class="order-details-list">
-              <span><strong>মূল্য:</strong> ২০ টাকা</span>
-              <span><strong>তারিখ:</strong> ${esc(dateStr)}</span>
+            <div class="order-track-meta">
+              <span><strong>মূল্য:</strong> ${esc(String(price))} টাকা</span>
               <span><strong>পেমেন্ট:</strong> ${esc(methodLabel)} • <strong>TrxID:</strong> ${esc(orderTrx)}</span>
-              <span><strong>Gmail:</strong> ${esc(orderEmail)}</span>
+              <span><strong>তারিখ:</strong> ${esc(dateStr)}</span>
             </div>
-            <div class="order-status-wrap">${statusBadge}</div>
           </div>
+          <span class="${statusBadgeClass(st)}">${statusLabelBn(st)}</span>
         </div>
 
-        ${isCancelled ? `
-          <div class="tracker-footer">
-            <span class="form-msg err" style="margin:0;">অর্ডারটি বাতিল করা হয়েছে। প্রয়োজনে WhatsApp-এ যোগাযোগ করুন: +880 1603-012448</span>
+        ${st === "cancelled" ? `
+          <div class="order-cancel-box">
+            <strong>✕ অর্ডার বাতিল করা হয়েছে</strong>
+            ${order.cancelReason ? `<p style="margin:4px 0 0;">কারণ: ${esc(order.cancelReason)}</p>` : ""}
           </div>
         ` : `
-          <div class="tracker-steps" aria-label="অর্ডার ট্র্যাকিং">
-            <div class="t-step ${step1Done ? "done" : ""}">
-              <span class="t-dot">১</span>
-              <span class="t-label">অর্ডার গৃহীত</span>
-            </div>
-            <div class="t-line ${step2Done ? "done" : ""}"></div>
-            <div class="t-step ${step2Done ? "done" : step2Active ? "active" : ""}">
-              <span class="t-dot">২</span>
-              <span class="t-label">নিশ্চিত (${esc(methodLabel)})</span>
-            </div>
-            <div class="t-line ${step3Done ? "done" : ""}"></div>
-            <div class="t-step ${step3Done ? "done" : step3Active ? "active" : ""}">
-              <span class="t-dot">৩</span>
-              <span class="t-label">Gmail-এ PDF পাঠানো</span>
-            </div>
-          </div>
-
-          <div class="tracker-footer">
-            ${status === "delivered"
-              ? `<span class="tracker-done-msg">✅ আপনার Gmail (Inbox ও Spam ফোল্ডার) চেক করুন।</span>`
-              : `<span class="tracker-timer" data-order-created="${esc(order.created_at || "")}">⏱️ ${formatRemaining12h(order.created_at)}</span>`}
+          <div class="order-timeline-4" aria-label="অর্ডারের ধাপসমূহ">
+            ${ORDER_STEPS.map((step, idx) => {
+              const done = currentStepIdx >= idx;
+              const active = currentStepIdx === idx;
+              return `
+                <div class="t4-step ${done ? "done" : ""} ${active ? "active" : ""}">
+                  <div class="t4-dot">${done ? "✓" : idx + 1}</div>
+                  <div class="t4-label">${esc(step.label)}</div>
+                </div>
+              `;
+            }).join("")}
           </div>
         `}
       </article>
@@ -730,12 +677,12 @@
     renderNavbar,
     renderFooter,
     bindNavbarEvents,
-    renderBookCard,
-    getBookCover,
-    openBuyModal,
     openAuthModal,
+    renderBookCard,
+    openBuyModal,
     renderOrderTrackerCard,
     normalizeOrderStatus,
-    formatRemaining12h
+    statusLabelBn,
+    statusBadgeClass
   };
 })(window);

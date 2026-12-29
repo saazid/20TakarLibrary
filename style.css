@@ -2389,3 +2389,158 @@ body {
     font-size: 0.8rem;
   }
 }
+
+/* === 4-Step Live Order Tracking & Admin Order Controls === */
+.auth-notice-banner {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.order-timeline-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed #e5e7eb;
+}
+
+.t4-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  position: relative;
+  color: #6b7280;
+  font-size: 0.78rem;
+  line-height: 1.3;
+  min-width: 0;
+}
+
+.t4-dot {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: #e5e7eb;
+  color: #4b5563;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 0.78rem;
+  flex-shrink: 0;
+}
+
+.t4-label {
+  word-break: break-word;
+}
+
+.t4-step.done {
+  color: #166534;
+}
+
+.t4-step.done .t4-dot {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+.t4-step.active {
+  color: #4f46e5;
+  font-weight: 700;
+}
+
+.t4-step.active .t4-dot {
+  background: #4f46e5;
+  color: #ffffff;
+  box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.18);
+}
+
+.order-cancel-box {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-top: 10px;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.badge-new-order {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fcd34d;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.order-history-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 0.82rem;
+  color: #475569;
+  line-height: 1.5;
+}
+
+.admin-status-select {
+  appearance: auto;
+  padding: 7px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  max-width: 100%;
+}
+
+.admin-status-select:focus {
+  outline: 2px solid #4f46e5;
+  border-color: #4f46e5;
+}
+
+@media (max-width: 640px) {
+  .order-timeline-4 {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .t4-step {
+    flex-direction: row;
+    text-align: left;
+    gap: 10px;
+  }
+
+  .order-admin-footer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .order-action-btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .admin-status-select {
+    flex: 1 1 180px;
+    width: 100%;
+  }
+}
