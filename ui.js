@@ -59,7 +59,6 @@
               <h4>ক্যাটাগরি সমূহ</h4>
               <ul class="footer-links">
                 ${Object.values(SECTIONS).map(s => `<li><a href="${esc(s.page)}">${esc(s.name)}</a></li>`).join("")}
-                <li><a href="admin.html">অ্যাডমিন প্যানেল</a></li>
               </ul>
             </div>
 
