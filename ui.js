@@ -1,5 +1,5 @@
 (function (global) {
-  const { SECTIONS, store, esc } = global.LibraryApp;
+  const { SECTIONS, store, esc, getBookPrice, toBnDigits } = global.LibraryApp;
 
   function renderNavbar(activeHrefPrefix = "") {
     const user = store.getCurrentUser();
@@ -372,19 +372,20 @@
     const catName = SECTIONS[b.section]?.name || b.section;
     const coverSrc = getBookCover(b);
     const hasPreview = Boolean(b.previewUrl);
+    const priceBn = toBnDigits(getBookPrice(b));
     return `
       <article class="book-card">
         <div class="book-cover-wrap">
           <img src="${safeUrl(coverSrc)}" alt="${esc(b.name)}" loading="lazy">
-          <span class="book-price-badge">২০ টাকা</span>
-          <span class="book-bottom-badge">PDF মাত্র ২০ টাকা</span>
+          <span class="book-price-badge">${esc(priceBn)} টাকা</span>
+          <span class="book-bottom-badge">PDF মাত্র ${esc(priceBn)} টাকা</span>
         </div>
         <div class="book-body">
           <span class="book-cat">${esc(catName)}</span>
           <h3 class="book-title">${esc(b.name)}</h3>
           <p class="book-author">${esc(b.author || "২০ টাকার লাইব্রেরি")}</p>
           <div class="book-footer">
-            <span class="book-price">৳২০ <small>PDF</small></span>
+            <span class="book-price">৳${esc(priceBn)} <small>PDF</small></span>
             <div class="book-card-actions">
               <button type="button" class="btn btn-sm btn-preview ${hasPreview ? "" : "btn-preview-empty"}" data-preview-id="${esc(b.id)}">📖 প্রিভিউ দেখুন</button>
               <button type="button" class="btn btn-sm" data-buy-id="${esc(b.id)}">Buy PDF</button>
@@ -657,10 +658,12 @@
     dlg.classList.remove("modal-preview");
     const user = store.getCurrentUser();
     let selectedMethod = "bkash";
+    const priceNum = getBookPrice(book);
+    const priceBn = toBnDigits(priceNum);
 
     dlg.innerHTML = `
       <div class="modal-head">
-        <h2>Buy PDF — মাত্র ২০ টাকা</h2>
+        <h2>Buy PDF — মাত্র ${esc(priceBn)} টাকা</h2>
         <button type="button" class="modal-close" id="dlg-close" aria-label="বন্ধ করুন">✕</button>
       </div>
       <div class="modal-body">
@@ -670,7 +673,7 @@
             <strong>${esc(book.name)}</strong>
             <div class="modal-book-author">লেখক: ${esc(book.author || "অজানা লেখক")}</div>
             <div class="modal-book-cat">${esc(SECTIONS[book.section]?.name || "")}</div>
-            <div class="modal-book-price">মূল্য: ২০ টাকা (PDF)</div>
+            <div class="modal-book-price">মূল্য: ${esc(priceBn)} টাকা (PDF)</div>
           </div>
         </div>
 
@@ -707,7 +710,7 @@
 
           <div class="pay-instructions">
             <div class="pay-inst-title">পেমেন্ট নির্দেশনা (<span id="method-label">bKash</span>):</div>
-            <div class="pay-inst-sub">নিচের নম্বরে <strong>২০ টাকা Send Money</strong> করুন (bKash ও Nagad একই নম্বর):</div>
+            <div class="pay-inst-sub">নিচের নম্বরে <strong>${esc(priceBn)} টাকা Send Money</strong> করুন (bKash ও Nagad একই নম্বর):</div>
             <div class="copy-row">
               <strong>01603012448</strong>
               <button type="button" id="copy-num-btn" class="btn btn-sm btn-yellow">নম্বর কপি করুন</button>
@@ -851,8 +854,8 @@
           trxId,
           trx_id: trxId,
           payment_method: selectedMethod,
-          amount: 20,
-          price: 20,
+          amount: priceNum,
+          price: priceNum,
           userType,
           order_type: userType,
           user_id: user ? user.id : null,
@@ -946,7 +949,7 @@
             <span class="book-cat">${esc(catName)}</span>
             <h4>${esc(title)}</h4>
             <div class="order-details-list">
-              <span><strong>মূল্য:</strong> ২০ টাকা</span>
+              <span><strong>মূল্য:</strong> ${esc(toBnDigits(getBookPrice(order.amount !== undefined && order.amount !== null ? order.amount : order.price)))} টাকা</span>
               <span><strong>তারিখ:</strong> ${esc(dateStr)}</span>
               <span><strong>পেমেন্ট:</strong> ${esc(methodLabel)} • <strong>TrxID:</strong> ${esc(orderTrx)}</span>
               <span><strong>Gmail:</strong> ${esc(orderEmail)}</span>

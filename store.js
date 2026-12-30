@@ -124,7 +124,11 @@
     const phone = String(o.phone || "").trim();
     const trxId = String(o.trxId || o.trx_id || "").trim();
     const paymentMethod = String(o.payment_method || o.paymentMethod || "bkash").trim().toLowerCase() === "nagad" ? "nagad" : "bkash";
-    const amount = Number(o.amount || o.price || 20) || 20;
+    const rawAmt = o.amount !== undefined && o.amount !== null && o.amount !== "" ? o.amount : o.price;
+    const parsedAmt = Number(rawAmt);
+    const amount = rawAmt !== undefined && rawAmt !== null && rawAmt !== "" && Number.isFinite(parsedAmt) && parsedAmt >= 0
+      ? Math.round(parsedAmt * 100) / 100
+      : 20;
     const rawType = String(o.userType || o.order_type || (o.user_id ? "registered" : "guest")).trim().toLowerCase();
     const userType = rawType === "registered" ? "registered" : "guest";
     const st = String(o.status || "pending").trim().toLowerCase();
@@ -465,11 +469,26 @@
     }[c]));
   }
 
+  function getBookPrice(bookOrVal) {
+    const raw = bookOrVal && typeof bookOrVal === "object" ? bookOrVal.price : bookOrVal;
+    if (raw === undefined || raw === null || raw === "") return 20;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0) return 20;
+    return Math.round(n * 100) / 100;
+  }
+
+  function toBnDigits(val) {
+    const bn = ["০", "১", "২", "৩", "৪", "৫", "৬", "৭", "৮", "৯"];
+    return String(val ?? "").replace(/\d/g, d => bn[Number(d)]);
+  }
+
   global.LibraryApp = {
     SECTIONS,
     store,
     shrinkImage,
     esc,
-    makeCoverSvg
+    makeCoverSvg,
+    getBookPrice,
+    toBnDigits
   };
 })(window);

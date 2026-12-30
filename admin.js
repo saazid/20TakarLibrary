@@ -1,5 +1,5 @@
 (function () {
-  const { SECTIONS, store, esc, makeCoverSvg } = window.LibraryApp;
+  const { SECTIONS, store, esc, makeCoverSvg, getBookPrice, toBnDigits } = window.LibraryApp;
   const adminApp = document.getElementById("admin-app");
   const dlg = document.getElementById("admin-dlg");
 
@@ -130,6 +130,7 @@
   let draftDeletes = new Set();
   let draftCovers = {};
   let draftFeatured = {};
+  let draftPrices = {};
   let draftHighlightOrder = null;
   let draftOrderStatuses = {};
   let draftOrderDeletes = new Set();
@@ -177,6 +178,7 @@
       draftDeletes.size > 0 ||
       Object.keys(draftCovers).length > 0 ||
       Object.keys(draftFeatured).length > 0 ||
+      Object.keys(draftPrices).length > 0 ||
       draftHighlightOrder !== null ||
       Object.keys(draftOrderStatuses).length > 0 ||
       draftOrderDeletes.size > 0 ||
@@ -191,6 +193,7 @@
       draftDeletes.size +
       Object.keys(draftCovers).length +
       Object.keys(draftFeatured).length +
+      Object.keys(draftPrices).length +
       (draftHighlightOrder !== null ? 1 : 0) +
       Object.keys(draftOrderStatuses).length +
       draftOrderDeletes.size +
@@ -204,6 +207,7 @@
     draftDeletes = new Set();
     draftCovers = {};
     draftFeatured = {};
+    draftPrices = {};
     draftHighlightOrder = null;
     draftOrderStatuses = {};
     draftOrderDeletes = new Set();
@@ -286,6 +290,7 @@
         ...b,
         ...edit,
         cover: draftCovers[b.id] ? draftCovers[b.id].url : (edit.cover !== undefined ? edit.cover : b.cover),
+        price: draftPrices[b.id] !== undefined ? draftPrices[b.id] : (edit.price !== undefined ? edit.price : getBookPrice(b)),
         featured: draftFeatured[b.id] !== undefined ? draftFeatured[b.id] : (edit.featured !== undefined ? Boolean(edit.featured) : Boolean(b.featured)),
         _pendingDelete: draftDeletes.has(b.id)
       };
@@ -315,7 +320,10 @@
         section: a.section,
         name: a.name,
         author: a.author,
+        price: draftPrices[a.id] !== undefined ? draftPrices[a.id] : getBookPrice(a),
         cover: draftCovers[a.id] ? draftCovers[a.id].url : (a.cover || a.coverUrl || ""),
+        previewUrl: a.previewUrl || "",
+        previewType: a.previewType || "",
         pdf_link: a.pdf_link || "",
         can_sell: true,
         featured: draftFeatured[a.id] !== undefined ? draftFeatured[a.id] : Boolean(a.featured)
@@ -325,13 +333,15 @@
       const editedIds = new Set([
         ...Object.keys(draftEdits),
         ...Object.keys(draftCovers),
-        ...Object.keys(draftFeatured)
+        ...Object.keys(draftFeatured),
+        ...Object.keys(draftPrices)
       ]);
       for (const id of editedIds) {
         if (draftAdds.some(a => a.id === id) || draftDeletes.has(id)) continue;
         const patch = { ...(draftEdits[id] || {}) };
         if (draftCovers[id]) patch.cover = draftCovers[id].url;
         if (draftFeatured[id] !== undefined) patch.featured = Boolean(draftFeatured[id]);
+        if (draftPrices[id] !== undefined) patch.price = draftPrices[id];
         editsPayload[id] = patch;
       }
 
@@ -495,6 +505,9 @@
               </label>
               <label>লেখকের নাম <span class="req-star" aria-hidden="true">*</span>
                 <input id="b-author" required aria-required="true" maxlength="100" placeholder="লেখকের নাম লিখুন">
+              </label>
+              <label>মূল্য / দাম (টাকা) <span class="req-star" aria-hidden="true">*</span>
+                <input id="b-price" type="number" min="0" step="1" required aria-required="true" value="20" placeholder="যেমন: 20">
               </label>
               <label>প্রচ্ছদের ছবি আপলোড করুন (নিরাপদ signed upload — JPG, PNG, WEBP, GIF, সর্বোচ্চ ১০MB)
                 <input id="b-file" type="file" accept="image/*">
@@ -663,7 +676,8 @@
         const custPhone = r.phone || "";
         const dispTitle = r.bookTitle || (findBook(r.bookId || r.book_id)?.name || "মুছে ফেলা বই");
         const trxVal = r.trxId || r.trx_id || "N/A";
-        const priceVal = r.amount || r.price || 20;
+        const rawOrderAmt = r.amount !== undefined && r.amount !== null ? r.amount : r.price;
+        const priceVal = toBnDigits(getBookPrice(rawOrderAmt));
 
         return `
           <article class="order-admin-card" style="${isDel ? 'opacity:0.55;background:#fef3f2;border-color:#ef4444;' : isModified ? 'border-color:var(--p);background:#faf7ff;' : ''}">
@@ -814,7 +828,8 @@
                 const oDate = oCreated ? new Date(oCreated).toLocaleString("bn-BD") : "";
                 const oTitle = o.bookTitle || (b ? b.name : "মুছে ফেলা বই");
                 const oTrx = o.trxId || o.trx_id || "N/A";
-                const oPrice = o.amount || o.price || 20;
+                const rawUAmt = o.amount !== undefined && o.amount !== null ? o.amount : o.price;
+                const oPrice = toBnDigits(getBookPrice(rawUAmt));
                 return `
                   <div class="admin-list-item" style="flex-direction:column;align-items:stretch;gap:4px;">
                     <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
@@ -948,6 +963,9 @@
       e.preventDefault();
       const title = document.getElementById("b-title").value.trim();
       const author = document.getElementById("b-author").value.trim();
+      const priceInput = document.getElementById("b-price");
+      const rawPrice = priceInput ? priceInput.value.trim() : "20";
+      const parsedPrice = rawPrice === "" ? 20 : Number(rawPrice);
       const section = sectionSelect.value.trim();
       const pdfLink = document.getElementById("b-pdf").value.trim();
       const isFeatured = document.getElementById("b-featured").checked;
@@ -978,6 +996,15 @@
         return;
       }
 
+      if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+        if (addBookMsg) {
+          addBookMsg.className = "form-msg err";
+          addBookMsg.textContent = "অনুগ্রহ করে সঠিক মূল্য (০ বা তার বেশি সংখ্যা) লিখুন।";
+        }
+        if (priceInput) priceInput.focus();
+        return;
+      }
+
       const finalCover = uploadedDataUrl || urlVal || makeCoverSvg(title, author, "#4f46e5", "#17175c");
       const finalPreviewUrl = uploadedPreviewUrl || (previewUrlInput ? previewUrlInput.value.trim() : "");
       const finalPreviewType = finalPreviewUrl ? (uploadedPreviewType || inferPreviewType(finalPreviewUrl)) : "";
@@ -988,6 +1015,7 @@
         section,
         name: title,
         author,
+        price: Math.round(parsedPrice * 100) / 100,
         previewUrl: finalPreviewUrl,
         previewType: finalPreviewType,
         pdf_link: pdfLink,
@@ -1067,7 +1095,7 @@
               ${b._pendingDelete ? '<span class="badge-pending" style="font-size:0.72rem;">মুছে ফেলা হবে</span>' : ''}
               ${b.previewUrl ? '<span class="badge-done" style="font-size:0.7rem;">📄 সূচিপত্র</span>' : ''}
               <br>
-              <small style="color:var(--muted);">${esc(SECTIONS[b.section]?.name || b.section)}${b.author ? " • " + esc(b.author) : ""}</small>
+              <small style="color:var(--muted);">${esc(SECTIONS[b.section]?.name || b.section)}${b.author ? " • " + esc(b.author) : ""} • <strong>৳${esc(toBnDigits(getBookPrice(b)))}</strong></small>
             </div>
           </div>
           <div class="admin-book-actions">
@@ -1080,6 +1108,10 @@
             ${b._pendingDelete ? `
               <button type="button" class="btn btn-sm btn-yellow" data-undo-id="${esc(b.id)}">↩ বাতিল / Undo</button>
             ` : `
+              <label class="admin-price-inline" title="মূল্য / দাম (টাকা)">
+                <span>৳</span>
+                <input type="number" min="0" step="1" data-price-id="${esc(b.id)}" value="${esc(String(getBookPrice(b)))}" aria-label="মূল্য / দাম (টাকা)">
+              </label>
               <label class="checkbox-row admin-feat-chk" style="background:${b.featured ? '#ecfdf3' : '#fff'};">
                 <input type="checkbox" data-feat-id="${esc(b.id)}" ${b.featured ? "checked" : ""}>
                 <span>হাইলাইটেড</span>
@@ -1171,6 +1203,9 @@
                 </label>
                 <label>লেখকের নাম <span class="req-star" aria-hidden="true">*</span>
                   <input id="e-author" required maxlength="100" value="${esc(b.author || "")}">
+                </label>
+                <label>মূল্য / দাম (টাকা) <span class="req-star" aria-hidden="true">*</span>
+                  <input id="e-price" type="number" min="0" step="1" required value="${esc(String(getBookPrice(b)))}">
                 </label>
                 <label>প্রচ্ছদের ছবি পরিবর্তন (নিরাপদ signed upload — সর্বোচ্চ ১০MB)
                   <input id="e-file" type="file" accept="image/*">
@@ -1296,6 +1331,8 @@
             const sec = document.getElementById("e-section").value.trim();
             const name = document.getElementById("e-title").value.trim();
             const author = document.getElementById("e-author").value.trim();
+            const rawPrice = (document.getElementById("e-price")?.value || "").trim();
+            const parsedPrice = rawPrice === "" ? 20 : Number(rawPrice);
             const pdf_link = document.getElementById("e-pdf").value.trim();
             const featured = document.getElementById("e-featured").checked;
             const finalCover = editCoverUrl || eUrl.value.trim() || b.cover || makeCoverSvg(name, author, "#4f46e5", "#17175c");
@@ -1312,6 +1349,12 @@
               eErr.textContent = "বইয়ের নাম এবং লেখকের নাম আবশ্যক।";
               return;
             }
+            if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+              eErr.className = "form-msg err";
+              eErr.textContent = "অনুগ্রহ করে সঠিক মূল্য (০ বা তার বেশি সংখ্যা) লিখুন।";
+              return;
+            }
+            const price = Math.round(parsedPrice * 100) / 100;
 
             const addIdx = draftAdds.findIndex(x => x.id === b.id);
             if (addIdx !== -1) {
@@ -1320,6 +1363,7 @@
                 section: sec,
                 name,
                 author,
+                price,
                 pdf_link,
                 previewUrl: finalPreviewUrl,
                 previewType: finalPreviewType,
@@ -1332,6 +1376,7 @@
                 section: sec,
                 name,
                 author,
+                price,
                 pdf_link,
                 previewUrl: finalPreviewUrl,
                 previewType: finalPreviewType,
@@ -1340,6 +1385,7 @@
               };
               delete draftFeatured[b.id];
               delete draftCovers[b.id];
+              delete draftPrices[b.id];
             }
             lastSavedMsg = "";
             dlg.close();
@@ -1347,6 +1393,19 @@
           });
 
           dlg.showModal();
+        });
+      });
+
+      listEl.querySelectorAll("[data-price-id]").forEach(inp => {
+        inp.addEventListener("change", () => {
+          const val = Number(inp.value);
+          if (!Number.isFinite(val) || val < 0) {
+            inp.value = String(getBookPrice(books.find(x => x.id === inp.dataset.priceId)));
+            return;
+          }
+          draftPrices[inp.dataset.priceId] = Math.round(val * 100) / 100;
+          lastSavedMsg = "";
+          renderDashboard();
         });
       });
 
@@ -1583,6 +1642,7 @@
               <img src="${esc(getThumb(b))}" alt="" style="width:160px;height:220px;object-fit:cover;border-radius:10px;margin:0 auto 12px;">
               <p><strong>ক্যাটাগরি:</strong> ${esc(SECTIONS[b.section]?.name || b.section)}</p>
               <p><strong>লেখক:</strong> ${esc(b.author || "২০ টাকার লাইব্রেরি")}</p>
+              <p><strong>মূল্য:</strong> ${esc(toBnDigits(getBookPrice(b)))} টাকা</p>
               ${b.pdf_link ? `<p><a href="${esc(b.pdf_link)}" target="_blank" rel="noopener" class="btn btn-sm">PDF লিংক খুলুন ↗</a></p>` : ""}
             </div>
           `;

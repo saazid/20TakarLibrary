@@ -40,7 +40,11 @@ function normalizeOrder(raw) {
   const phone = String(o.phone || "").trim();
   const trxId = String(o.trxId || o.trx_id || "").trim();
   const paymentMethod = String(o.payment_method || o.paymentMethod || "bkash").trim().toLowerCase() === "nagad" ? "nagad" : "bkash";
-  const amount = Number(o.amount || o.price || 20) || 20;
+  const rawAmt = o.amount !== undefined && o.amount !== null && o.amount !== "" ? o.amount : o.price;
+  const parsedAmt = Number(rawAmt);
+  const amount = rawAmt !== undefined && rawAmt !== null && rawAmt !== "" && Number.isFinite(parsedAmt) && parsedAmt >= 0
+    ? Math.round(parsedAmt * 100) / 100
+    : 20;
   const userId = o.user_id || o.userId || null;
   const rawType = String(o.userType || o.order_type || (userId ? "registered" : "guest")).toLowerCase();
   const userType = rawType === "registered" || Boolean(userId) ? "registered" : "guest";

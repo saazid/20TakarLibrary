@@ -56,12 +56,21 @@ function sanitizeUrl(val, allowDataImage) {
   return "";
 }
 
+function sanitizePrice(val) {
+  if (val === undefined || val === null || val === "") return 20;
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return Math.round(n * 100) / 100;
+}
+
 function validateAndNormalizeBook(raw, existing) {
   const b = raw && typeof raw === "object" ? raw : {};
   const id = String((existing && existing.id) || b.id || crypto.randomUUID()).trim().slice(0, 80);
   const section = String(b.section !== undefined ? b.section : (existing ? existing.section : "")).trim();
   const name = String(b.name !== undefined ? b.name : (existing ? existing.name : "")).trim().slice(0, 150);
   const author = String(b.author !== undefined ? b.author : (existing ? existing.author : "")).trim().slice(0, 100);
+  const rawPrice = b.price !== undefined ? b.price : (existing && existing.price !== undefined ? existing.price : 20);
+  const price = sanitizePrice(rawPrice);
   const cover = b.cover !== undefined
     ? sanitizeUrl(b.cover, true)
     : (existing ? sanitizeUrl(existing.cover, true) : "");
@@ -94,6 +103,9 @@ function validateAndNormalizeBook(raw, existing) {
   if (!author || author.length < 1) {
     return { error: "অনুগ্রহ করে লেখকের নাম লিখুন।" };
   }
+  if (price === null) {
+    return { error: "অনুগ্রহ করে বইয়ের বৈধ মূল্য (০ বা তার বেশি সংখ্যা) লিখুন।" };
+  }
   if (b.previewUrl && !previewUrl) {
     return { error: "প্রিভিউ লিংকটি অবশ্যই http:// বা https:// দিয়ে শুরু হতে হবে।" };
   }
@@ -107,6 +119,7 @@ function validateAndNormalizeBook(raw, existing) {
       section,
       name,
       author,
+      price,
       cover,
       previewUrl,
       previewType,
@@ -228,11 +241,13 @@ async function writeDb(backend, dbObj) {
 }
 
 function publicBook(b) {
+  const p = sanitizePrice(b.price);
   return {
     id: b.id,
     section: b.section,
     name: b.name,
     author: b.author || "",
+    price: p !== null ? p : 20,
     cover: b.cover || "",
     previewUrl: b.previewUrl || "",
     previewType: b.previewType || "",
