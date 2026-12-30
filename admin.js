@@ -61,6 +61,67 @@
     return data.secure_url;
   }
 
+  const ALLOWED_PREVIEW_TYPES = ["image/png", "image/jpeg", "image/webp", "application/pdf"];
+  const MAX_PREVIEW_BYTES = 15 * 1024 * 1024;
+
+  function validatePreviewFile(file) {
+    if (!file) throw new Error("অনুগ্রহ করে একটি ফাইল নির্বাচন করুন।");
+    const name = String(file.name || "").toLowerCase();
+    const extOk = /\.(png|jpe?g|webp|pdf)$/i.test(name);
+    const typeOk = ALLOWED_PREVIEW_TYPES.includes(file.type);
+    if ((!typeOk && !extOk) || file.size > MAX_PREVIEW_BYTES) {
+      throw new Error("শুধুমাত্র ১৫MB-এর নিচের PNG, JPG, WEBP বা PDF ফাইল আপলোড করা যাবে।");
+    }
+    return file.type === "application/pdf" || /\.pdf$/i.test(name);
+  }
+
+  function inferPreviewType(url) {
+    const s = String(url || "").trim();
+    if (!s) return "";
+    return (/\.pdf(\?|#|$)/i.test(s) || /\/raw\/upload\//i.test(s)) ? "pdf" : "image";
+  }
+
+  async function uploadPreviewToCloudinary(file, bookId) {
+    const isPdf = validatePreviewFile(file);
+    if (!adminSessionToken) {
+      throw new Error("সূচিপত্র আপলোডের জন্য পুনরায় অ্যাডমিন লগইন করুন।");
+    }
+
+    const signRes = await fetch("/api/cloudinary-sign", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + adminSessionToken
+      },
+      body: JSON.stringify({ bookId: bookId || "", kind: "preview" })
+    });
+    const signData = await signRes.json().catch(() => ({}));
+    if (!signRes.ok || !signData.ok || !signData.signature) {
+      throw new Error(signData.error || "নিরাপদ আপলোড সিগনেচার পাওয়া যায়নি।");
+    }
+
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("api_key", signData.apiKey);
+    fd.append("timestamp", String(signData.timestamp));
+    fd.append("signature", signData.signature);
+    fd.append("folder", signData.folder);
+    if (signData.tags) fd.append("tags", signData.tags);
+    if (signData.context) fd.append("context", signData.context);
+
+    const resourceType = isPdf ? "auto" : "image";
+    const uploadUrl = `https://api.cloudinary.com/v1_1/${encodeURIComponent(signData.cloudName)}/${resourceType}/upload`;
+    const res = await fetch(uploadUrl, { method: "POST", body: fd });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.secure_url) {
+      throw new Error((data.error && data.error.message) || "সূচিপত্র ফাইল আপলোড করা যায়নি।");
+    }
+    return {
+      secureUrl: data.secure_url,
+      previewType: isPdf ? "pdf" : "image"
+    };
+  }
+
   // Draft / staging state (committed only when Admin clicks "সেভ করুন")
   let baseBooks = [];
   let baseReqs = [];
@@ -449,6 +510,16 @@
               <label>PDF / Google Drive লিংক <span class="opt-tag">(ঐচ্ছিক)</span>
                 <input id="b-pdf" type="url" placeholder="https://drive.google.com/...">
               </label>
+              <label>সূচিপত্র / প্রিভিউ আপলোড করুন <span class="opt-tag">(PNG, JPG, WEBP বা PDF — ঐচ্ছিক)</span>
+                <input id="b-preview-file" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,.png,.jpg,.jpeg,.webp,.pdf">
+              </label>
+              <p id="add-preview-upload-status" class="form-msg" style="margin:-6px 0 10px;"></p>
+              <label>অথবা সূচিপত্র / প্রিভিউ URL <span class="opt-tag">(ঐচ্ছিক)</span>
+                <div style="display:flex;gap:8px;align-items:center;">
+                  <input id="b-preview-url" type="url" placeholder="https://res.cloudinary.com/..." style="margin:0;flex:1;">
+                  <button type="button" id="b-preview-clear" class="btn btn-sm btn-danger" style="display:none;flex-shrink:0;">সরান</button>
+                </div>
+              </label>
               <label class="checkbox-row">
                 <input id="b-featured" type="checkbox">
                 <span>জনপ্রিয় বই হিসেবে হাইলাইট করুন (Highlight as popular)</span>
@@ -778,7 +849,64 @@
     const uploadStatus = document.getElementById("add-upload-status");
     const addDraftBtn = document.getElementById("add-draft-btn");
     const addBookMsg = document.getElementById("add-book-msg");
+    const previewFileInput = document.getElementById("b-preview-file");
+    const previewUrlInput = document.getElementById("b-preview-url");
+    const previewUploadStatus = document.getElementById("add-preview-upload-status");
+    const previewClearBtn = document.getElementById("b-preview-clear");
     let uploadedDataUrl = "";
+    let uploadedPreviewUrl = "";
+    let uploadedPreviewType = "";
+
+    if (previewFileInput) {
+      previewFileInput.addEventListener("change", async () => {
+        const f = previewFileInput.files[0];
+        if (!f) return;
+        if (!sectionSelect.value || !SECTIONS[sectionSelect.value]) {
+          previewFileInput.value = "";
+          previewUploadStatus.className = "form-msg err";
+          previewUploadStatus.textContent = "সূচিপত্র আপলোড করার আগে ক্যাটাগরি নির্বাচন করুন।";
+          sectionSelect.focus();
+          return;
+        }
+        previewUploadStatus.className = "form-msg";
+        previewUploadStatus.textContent = "⏳ সূচিপত্র আপলোড হচ্ছে...";
+        addDraftBtn.disabled = true;
+        try {
+          const out = await uploadPreviewToCloudinary(f);
+          uploadedPreviewUrl = out.secureUrl;
+          uploadedPreviewType = out.previewType;
+          previewUrlInput.value = out.secureUrl;
+          if (previewClearBtn) previewClearBtn.style.display = "inline-flex";
+          previewUploadStatus.className = "form-msg ok";
+          previewUploadStatus.textContent = `✓ সূচিপত্র (${out.previewType === "pdf" ? "PDF" : "ছবি"}) আপলোড সম্পন্ন!`;
+        } catch (err) {
+          previewUploadStatus.className = "form-msg err";
+          previewUploadStatus.textContent = err.message || "সূচিপত্র আপলোড ব্যর্থ হয়েছে।";
+        } finally {
+          addDraftBtn.disabled = false;
+        }
+      });
+    }
+
+    if (previewUrlInput) {
+      previewUrlInput.addEventListener("input", () => {
+        const v = previewUrlInput.value.trim();
+        uploadedPreviewUrl = v;
+        uploadedPreviewType = inferPreviewType(v);
+        if (previewClearBtn) previewClearBtn.style.display = v ? "inline-flex" : "none";
+      });
+    }
+
+    if (previewClearBtn) {
+      previewClearBtn.addEventListener("click", () => {
+        uploadedPreviewUrl = "";
+        uploadedPreviewType = "";
+        if (previewUrlInput) previewUrlInput.value = "";
+        if (previewFileInput) previewFileInput.value = "";
+        if (previewUploadStatus) previewUploadStatus.textContent = "";
+        previewClearBtn.style.display = "none";
+      });
+    }
 
     fileInput.addEventListener("change", async () => {
       const f = fileInput.files[0];
@@ -851,6 +979,8 @@
       }
 
       const finalCover = uploadedDataUrl || urlVal || makeCoverSvg(title, author, "#4f46e5", "#17175c");
+      const finalPreviewUrl = uploadedPreviewUrl || (previewUrlInput ? previewUrlInput.value.trim() : "");
+      const finalPreviewType = finalPreviewUrl ? (uploadedPreviewType || inferPreviewType(finalPreviewUrl)) : "";
       const newId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
 
       const bookObj = {
@@ -858,6 +988,8 @@
         section,
         name: title,
         author,
+        previewUrl: finalPreviewUrl,
+        previewType: finalPreviewType,
         pdf_link: pdfLink,
         can_sell: true,
         featured: isFeatured
@@ -933,6 +1065,7 @@
               <strong style="text-decoration:${b._pendingDelete ? 'line-through' : 'none'};">${esc(b.name)}</strong>
               ${b.featured && !b._pendingDelete ? '<span class="badge-done" style="font-size:0.72rem;">★ হাইলাইটেড</span>' : ''}
               ${b._pendingDelete ? '<span class="badge-pending" style="font-size:0.72rem;">মুছে ফেলা হবে</span>' : ''}
+              ${b.previewUrl ? '<span class="badge-done" style="font-size:0.7rem;">📄 সূচিপত্র</span>' : ''}
               <br>
               <small style="color:var(--muted);">${esc(SECTIONS[b.section]?.name || b.section)}${b.author ? " • " + esc(b.author) : ""}</small>
             </div>
@@ -953,6 +1086,7 @@
               </label>
               <button type="button" class="btn btn-sm" data-edit-id="${esc(b.id)}">সম্পাদনা</button>
               <button type="button" class="btn btn-sm" data-cover-id="${esc(b.id)}">প্রচ্ছদ</button>
+              <button type="button" class="btn btn-sm" data-preview-id="${esc(b.id)}">সূচিপত্র</button>
               <button type="button" class="btn btn-sm btn-yellow" data-view-id="${esc(b.id)}">দেখুন</button>
               <button type="button" class="btn btn-sm btn-danger" data-del-id="${esc(b.id)}">মুছুন</button>
             `}
@@ -1049,6 +1183,16 @@
                 <label>PDF / Google Drive লিংক <span class="opt-tag">(ঐচ্ছিক)</span>
                   <input id="e-pdf" type="url" value="${esc(b.pdf_link || "")}" placeholder="https://drive.google.com/...">
                 </label>
+                <label>সূচিপত্র / প্রিভিউ আপলোড (PNG, JPG, WEBP বা PDF)
+                  <input id="e-preview-file" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,.png,.jpg,.jpeg,.webp,.pdf">
+                </label>
+                <p id="e-preview-status" class="form-msg" style="margin:-6px 0 10px;"></p>
+                <label>সূচিপত্র / প্রিভিউ URL <span class="opt-tag">(ঐচ্ছিক)</span>
+                  <div style="display:flex;gap:8px;align-items:center;">
+                    <input id="e-preview-url" type="url" value="${esc(b.previewUrl || "")}" placeholder="https://res.cloudinary.com/..." style="margin:0;flex:1;">
+                    <button type="button" id="e-preview-clear" class="btn btn-sm btn-danger" style="display:${b.previewUrl ? "inline-flex" : "none"};flex-shrink:0;">সরান</button>
+                  </div>
+                </label>
                 <label class="checkbox-row">
                   <input id="e-featured" type="checkbox" ${b.featured ? "checked" : ""}>
                   <span>জনপ্রিয় বই হিসেবে হাইলাইট করুন (Highlight as popular)</span>
@@ -1102,6 +1246,51 @@
             }
           });
 
+          let editPreviewUrl = b.previewUrl || "";
+          let editPreviewType = b.previewType || inferPreviewType(editPreviewUrl);
+          const ePreviewStatus = document.getElementById("e-preview-status");
+          const ePreviewUrl = document.getElementById("e-preview-url");
+          const ePreviewClear = document.getElementById("e-preview-clear");
+
+          document.getElementById("e-preview-file").addEventListener("change", async ev => {
+            const f = ev.target.files[0];
+            if (!f) return;
+            ePreviewStatus.className = "form-msg";
+            ePreviewStatus.textContent = "⏳ সূচিপত্র আপলোড হচ্ছে...";
+            eSave.disabled = true;
+            try {
+              const out = await uploadPreviewToCloudinary(f, b.id);
+              editPreviewUrl = out.secureUrl;
+              editPreviewType = out.previewType;
+              ePreviewUrl.value = out.secureUrl;
+              ePreviewClear.style.display = "inline-flex";
+              ePreviewStatus.className = "form-msg ok";
+              ePreviewStatus.textContent = `✓ সূচিপত্র (${out.previewType === "pdf" ? "PDF" : "ছবি"}) আপলোড সম্পন্ন!`;
+            } catch (err) {
+              ePreviewStatus.className = "form-msg err";
+              ePreviewStatus.textContent = err.message || "সূচিপত্র আপলোড ব্যর্থ হয়েছে।";
+            } finally {
+              eSave.disabled = false;
+            }
+          });
+
+          ePreviewUrl.addEventListener("input", () => {
+            const v = ePreviewUrl.value.trim();
+            editPreviewUrl = v;
+            editPreviewType = inferPreviewType(v);
+            ePreviewClear.style.display = v ? "inline-flex" : "none";
+          });
+
+          ePreviewClear.addEventListener("click", () => {
+            editPreviewUrl = "";
+            editPreviewType = "";
+            ePreviewUrl.value = "";
+            document.getElementById("e-preview-file").value = "";
+            ePreviewClear.style.display = "none";
+            ePreviewStatus.className = "form-msg";
+            ePreviewStatus.textContent = "সূচিপত্র সরানো হয়েছে (সেভ করলে স্থায়ী হবে)।";
+          });
+
           document.getElementById("edit-book-form").addEventListener("submit", ev => {
             ev.preventDefault();
             const sec = document.getElementById("e-section").value.trim();
@@ -1110,6 +1299,8 @@
             const pdf_link = document.getElementById("e-pdf").value.trim();
             const featured = document.getElementById("e-featured").checked;
             const finalCover = editCoverUrl || eUrl.value.trim() || b.cover || makeCoverSvg(name, author, "#4f46e5", "#17175c");
+            const finalPreviewUrl = editPreviewUrl || ePreviewUrl.value.trim();
+            const finalPreviewType = finalPreviewUrl ? (editPreviewType || inferPreviewType(finalPreviewUrl)) : "";
 
             if (!sec || !SECTIONS[sec]) {
               eErr.className = "form-msg err";
@@ -1130,12 +1321,23 @@
                 name,
                 author,
                 pdf_link,
+                previewUrl: finalPreviewUrl,
+                previewType: finalPreviewType,
                 featured,
                 cover: finalCover,
                 coverUrl: finalCover
               };
             } else {
-              draftEdits[b.id] = { section: sec, name, author, pdf_link, featured, cover: finalCover };
+              draftEdits[b.id] = {
+                section: sec,
+                name,
+                author,
+                pdf_link,
+                previewUrl: finalPreviewUrl,
+                previewType: finalPreviewType,
+                featured,
+                cover: finalCover
+              };
               delete draftFeatured[b.id];
               delete draftCovers[b.id];
             }
@@ -1241,6 +1443,129 @@
             dlg.close();
             renderDashboard();
           });
+          dlg.showModal();
+        });
+      });
+
+      listEl.querySelectorAll("[data-preview-id]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const b = books.find(x => x.id === btn.dataset.previewId);
+          if (!b) return;
+          let pUrl = b.previewUrl || "";
+          let pType = b.previewType || inferPreviewType(pUrl);
+
+          const renderPreviewArea = () => {
+            if (!pUrl) {
+              return `<p style="color:var(--muted);text-align:center;margin:12px 0;">এখনো কোনো সূচিপত্র / প্রিভিউ আপলোড করা হয়নি।</p>`;
+            }
+            if (pType === "pdf") {
+              return `
+                <div style="border:1px solid var(--border);border-radius:10px;overflow:hidden;margin-bottom:10px;">
+                  <iframe src="${esc(pUrl)}" style="width:100%;height:260px;border:0;" title="সূচিপত্র PDF"></iframe>
+                </div>
+                <div style="text-align:center;">
+                  <a href="${esc(pUrl)}" target="_blank" rel="noopener" class="btn btn-sm btn-yellow">নতুন ট্যাবে PDF দেখুন ↗</a>
+                </div>
+              `;
+            }
+            return `<img src="${esc(pUrl)}" alt="সূচিপত্র" style="width:100%;max-height:280px;object-fit:contain;border-radius:10px;border:1px solid var(--border);background:#f8fafc;">`;
+          };
+
+          dlg.innerHTML = `
+            <div class="modal-head">
+              <h2>সূচিপত্র / প্রিভিউ: ${esc(b.name)}</h2>
+              <button type="button" class="modal-close" id="p-close" aria-label="বন্ধ করুন">✕</button>
+            </div>
+            <div class="modal-body">
+              <div id="p-current-box" style="margin-bottom:14px;">${renderPreviewArea()}</div>
+              <label>নতুন সূচিপত্র আপলোড করুন (PNG, JPG, WEBP বা PDF — সর্বোচ্চ ১৫MB)
+                <input id="p-file" type="file" accept="image/png,image/jpeg,image/webp,application/pdf,.png,.jpg,.jpeg,.webp,.pdf">
+              </label>
+              <p id="p-status" class="form-msg" style="margin:-6px 0 10px;"></p>
+              <label>অথবা সরাসরি প্রিভিউ URL দিন
+                <input id="p-url" type="url" value="${esc(pUrl)}" placeholder="https://res.cloudinary.com/...">
+              </label>
+            </div>
+            <div class="modal-footer" style="display:flex;gap:10px;flex-wrap:wrap;">
+              ${pUrl ? `<button type="button" id="p-remove" class="btn btn-sm btn-danger">🗑 সূচিপত্র সরান</button>` : `<button type="button" id="p-remove" class="btn btn-sm btn-danger" style="display:none;">🗑 সূচিপত্র সরান</button>`}
+              <button type="button" id="p-save" class="btn" style="flex:1;">খসড়ায় সংরক্ষণ করুন</button>
+            </div>
+          `;
+
+          const pStatus = document.getElementById("p-status");
+          const pUrlInp = document.getElementById("p-url");
+          const pBox = document.getElementById("p-current-box");
+          const pSave = document.getElementById("p-save");
+          const pRem = document.getElementById("p-remove");
+
+          document.getElementById("p-close").addEventListener("click", () => dlg.close());
+
+          document.getElementById("p-file").addEventListener("change", async ev => {
+            const f = ev.target.files[0];
+            if (!f) return;
+            pStatus.className = "form-msg";
+            pStatus.textContent = "⏳ সূচিপত্র আপলোড হচ্ছে...";
+            pSave.disabled = true;
+            try {
+              const out = await uploadPreviewToCloudinary(f, b.id);
+              pUrl = out.secureUrl;
+              pType = out.previewType;
+              pUrlInp.value = pUrl;
+              pBox.innerHTML = renderPreviewArea();
+              pRem.style.display = "inline-flex";
+              pStatus.className = "form-msg ok";
+              pStatus.textContent = `✓ সূচিপত্র (${pType === "pdf" ? "PDF" : "ছবি"}) আপলোড সম্পন্ন!`;
+            } catch (err) {
+              pStatus.className = "form-msg err";
+              pStatus.textContent = err.message || "আপলোড ব্যর্থ হয়েছে।";
+            } finally {
+              pSave.disabled = false;
+            }
+          });
+
+          pUrlInp.addEventListener("input", () => {
+            pUrl = pUrlInp.value.trim();
+            pType = inferPreviewType(pUrl);
+            pBox.innerHTML = renderPreviewArea();
+            pRem.style.display = pUrl ? "inline-flex" : "none";
+          });
+
+          pRem.addEventListener("click", () => {
+            pUrl = "";
+            pType = "";
+            pUrlInp.value = "";
+            document.getElementById("p-file").value = "";
+            pBox.innerHTML = renderPreviewArea();
+            pRem.style.display = "none";
+            pStatus.className = "form-msg";
+            pStatus.textContent = "সূচিপত্র সরানো হয়েছে। নিচে সংরক্ষণ করুন।";
+          });
+
+          pSave.addEventListener("click", () => {
+            const finalUrl = pUrlInp.value.trim();
+            const finalType = finalUrl ? (pType || inferPreviewType(finalUrl)) : "";
+            const addIdx = draftAdds.findIndex(x => x.id === b.id);
+            if (addIdx !== -1) {
+              draftAdds[addIdx] = { ...draftAdds[addIdx], previewUrl: finalUrl, previewType: finalType };
+            } else {
+              draftEdits[b.id] = {
+                ...(draftEdits[b.id] || {
+                  section: b.section,
+                  name: b.name,
+                  author: b.author,
+                  pdf_link: b.pdf_link || "",
+                  featured: Boolean(b.featured),
+                  cover: b.cover || ""
+                }),
+                previewUrl: finalUrl,
+                previewType: finalType
+              };
+            }
+            lastSavedMsg = "";
+            dlg.close();
+            renderDashboard();
+          });
+
           dlg.showModal();
         });
       });

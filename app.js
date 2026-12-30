@@ -1,6 +1,6 @@
 (function () {
   const { SECTIONS, store, esc } = window.LibraryApp;
-  const { renderNavbar, renderFooter, bindNavbarEvents, renderBookCard, openBuyModal, renderOrderTrackerCard, formatRemaining12h } = window.LibraryUI;
+  const { renderNavbar, renderFooter, bindNavbarEvents, renderBookCard, openPreviewModal, openBuyModal, renderOrderTrackerCard, formatRemaining12h } = window.LibraryUI;
 
   const navRoot = document.getElementById("nav-root");
   const app = document.getElementById("app");
@@ -188,6 +188,13 @@
         </div>
       </section>
     `;
+
+    document.querySelectorAll("[data-preview-id]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const book = allBooks.find(x => x.id === btn.dataset.previewId);
+        if (book) openPreviewModal(book);
+      });
+    });
 
     document.querySelectorAll("[data-buy-id]").forEach(btn => {
       btn.addEventListener("click", () => {

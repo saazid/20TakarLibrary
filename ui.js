@@ -200,6 +200,7 @@
   function openAuthModal(onAuthSuccess) {
     const dlg = document.getElementById("dlg");
     if (!dlg) return;
+    dlg.classList.remove("modal-preview");
 
     dlg.innerHTML = `
       <div class="modal-head auth-modal-head">
@@ -370,6 +371,7 @@
   function renderBookCard(b) {
     const catName = SECTIONS[b.section]?.name || b.section;
     const coverSrc = getBookCover(b);
+    const hasPreview = Boolean(b.previewUrl);
     return `
       <article class="book-card">
         <div class="book-cover-wrap">
@@ -383,16 +385,109 @@
           <p class="book-author">${esc(b.author || "২০ টাকার লাইব্রেরি")}</p>
           <div class="book-footer">
             <span class="book-price">৳২০ <small>PDF</small></span>
-            <button type="button" class="btn btn-sm" data-buy-id="${esc(b.id)}">Buy PDF</button>
+            <div class="book-card-actions">
+              <button type="button" class="btn btn-sm btn-preview ${hasPreview ? "" : "btn-preview-empty"}" data-preview-id="${esc(b.id)}">📖 প্রিভিউ দেখুন</button>
+              <button type="button" class="btn btn-sm" data-buy-id="${esc(b.id)}">Buy PDF</button>
+            </div>
           </div>
         </div>
       </article>
     `;
   }
 
+  function openPreviewModal(book) {
+    const dlg = document.getElementById("dlg");
+    if (!dlg || !book) return;
+
+    dlg.classList.add("modal-preview");
+    const unlockScroll = () => {
+      document.body.classList.remove("modal-open");
+      dlg.classList.remove("modal-preview");
+    };
+    dlg.addEventListener("close", unlockScroll, { once: true });
+
+    const rawUrl = String(book.previewUrl || "").trim();
+    const previewSrc = rawUrl ? safeUrl(rawUrl) : "";
+    const isValidHttp = /^https?:\/\//i.test(previewSrc);
+    const isPdf = isValidHttp && (
+      book.previewType === "pdf" ||
+      /\.pdf(\?|#|$)/i.test(previewSrc) ||
+      /\/raw\/upload\//i.test(previewSrc)
+    );
+
+    let zoomPct = 100;
+
+    dlg.innerHTML = `
+      <div class="modal-head preview-modal-head">
+        <div class="preview-head-title">
+          <h2>${esc(book.name)}</h2>
+          <span class="preview-sub-label">সূচিপত্র / প্রিভিউ</span>
+        </div>
+        <button type="button" class="modal-close preview-close-btn" id="preview-dlg-close" aria-label="বন্ধ করুন">✕</button>
+      </div>
+      ${isValidHttp && !isPdf ? `
+        <div class="preview-toolbar">
+          <button type="button" class="btn btn-sm preview-zoom-btn" id="preview-zoom-out" aria-label="ছোট করুন">− জুম</button>
+          <span id="preview-zoom-label" class="preview-zoom-label">100%</span>
+          <button type="button" class="btn btn-sm preview-zoom-btn" id="preview-zoom-in" aria-label="বড় করুন">+ জুম</button>
+          <button type="button" class="btn btn-sm preview-zoom-reset" id="preview-zoom-reset">রিসেট</button>
+        </div>
+      ` : ""}
+      <div class="modal-body preview-modal-body" id="preview-scroll-body">
+        ${!isValidHttp ? `
+          <div class="preview-empty-state">
+            <div class="preview-empty-icon">📄</div>
+            <p>এই বইটির সূচিপত্র এখনো যুক্ত করা হয়নি।</p>
+            <button type="button" class="btn btn-sm btn-yellow" id="preview-empty-close">ঠিক আছে</button>
+          </div>
+        ` : isPdf ? `
+          <div class="preview-pdf-wrap">
+            <div class="preview-pdf-actions">
+              <a href="${previewSrc}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-yellow">বড় করে PDF খুলুন ↗</a>
+            </div>
+            <iframe src="${previewSrc}" class="preview-pdf-frame" title="${esc(book.name)} সূচিপত্র PDF"></iframe>
+          </div>
+        ` : `
+          <div class="preview-img-stage">
+            <img id="preview-zoom-img" src="${previewSrc}" alt="${esc(book.name)} সূচিপত্র" class="preview-zoom-img">
+          </div>
+        `}
+      </div>
+    `;
+
+    const closePreview = () => dlg.close();
+    document.getElementById("preview-dlg-close").addEventListener("click", closePreview);
+    const emptyClose = document.getElementById("preview-empty-close");
+    if (emptyClose) emptyClose.addEventListener("click", closePreview);
+
+    dlg.onclick = e => {
+      if (e.target === dlg) closePreview();
+    };
+
+    if (isValidHttp && !isPdf) {
+      const imgEl = document.getElementById("preview-zoom-img");
+      const labelEl = document.getElementById("preview-zoom-label");
+      const zIn = document.getElementById("preview-zoom-in");
+      const zOut = document.getElementById("preview-zoom-out");
+      const zReset = document.getElementById("preview-zoom-reset");
+      const applyZoom = next => {
+        zoomPct = Math.max(75, Math.min(250, next));
+        if (imgEl) imgEl.style.width = zoomPct + "%";
+        if (labelEl) labelEl.textContent = zoomPct + "%";
+      };
+      if (zIn) zIn.addEventListener("click", () => applyZoom(zoomPct + 30));
+      if (zOut) zOut.addEventListener("click", () => applyZoom(zoomPct - 30));
+      if (zReset) zReset.addEventListener("click", () => applyZoom(100));
+    }
+
+    document.body.classList.add("modal-open");
+    dlg.showModal();
+  }
+
   function openBuyModal(book, onOrderSuccess) {
     const dlg = document.getElementById("dlg");
     if (!dlg) return;
+    dlg.classList.remove("modal-preview");
     const user = store.getCurrentUser();
     let selectedMethod = "bkash";
 
@@ -731,6 +826,7 @@
     bindNavbarEvents,
     renderBookCard,
     getBookCover,
+    openPreviewModal,
     openBuyModal,
     openAuthModal,
     renderOrderTrackerCard,

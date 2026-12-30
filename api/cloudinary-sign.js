@@ -46,14 +46,21 @@ module.exports = async function handler(req, res) {
 
   const timestamp = Math.floor(Date.now() / 1000);
   const rawBookId = String(body.bookId || "").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
+  const kind = String(body.kind || "cover").trim().toLowerCase();
+  const targetFolder = kind === "preview" ? `${UPLOAD_FOLDER}/previews` : UPLOAD_FOLDER;
 
   const signParams = {
-    folder: UPLOAD_FOLDER,
+    folder: targetFolder,
     timestamp
   };
+  const tags = [];
+  if (kind === "preview") tags.push("preview");
   if (rawBookId) {
-    signParams.tags = rawBookId;
+    tags.push(rawBookId);
     signParams.context = `book_id=${rawBookId}`;
+  }
+  if (tags.length) {
+    signParams.tags = tags.join(",");
   }
 
   const signature = sha1Sign(signParams, apiSecret);
@@ -62,7 +69,7 @@ module.exports = async function handler(req, res) {
     ok: true,
     cloudName,
     apiKey,
-    folder: UPLOAD_FOLDER,
+    folder: targetFolder,
     timestamp,
     signature,
     tags: signParams.tags || "",

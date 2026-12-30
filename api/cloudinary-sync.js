@@ -45,7 +45,10 @@ module.exports = async function handler(req, res) {
     // Strictly scoped to this website's folder only — never lists unrelated assets.
     const data = await fetchResources("20takar-library/");
     const resources = Array.isArray(data.resources)
-      ? data.resources.filter(r => String(r.public_id || "").startsWith("20takar-library/"))
+      ? data.resources.filter(r => {
+          const pid = String(r.public_id || "");
+          return pid.startsWith("20takar-library/") && !pid.startsWith("20takar-library/previews/");
+        })
       : [];
 
     const byBookId = {};

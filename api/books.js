@@ -65,6 +65,18 @@ function validateAndNormalizeBook(raw, existing) {
   const cover = b.cover !== undefined
     ? sanitizeUrl(b.cover, true)
     : (existing ? sanitizeUrl(existing.cover, true) : "");
+  const previewUrl = b.previewUrl !== undefined
+    ? sanitizeUrl(b.previewUrl, false)
+    : (existing ? sanitizeUrl(existing.previewUrl, false) : "");
+  let previewType = "";
+  if (previewUrl) {
+    const rawType = String(b.previewType !== undefined ? b.previewType : (existing ? existing.previewType : "")).trim().toLowerCase();
+    if (rawType === "pdf" || rawType === "image") {
+      previewType = rawType;
+    } else {
+      previewType = (/\.pdf(\?|#|$)/i.test(previewUrl) || /\/raw\/upload\//i.test(previewUrl)) ? "pdf" : "image";
+    }
+  }
   const pdfLink = b.pdf_link !== undefined
     ? sanitizeUrl(b.pdf_link, false)
     : (existing ? sanitizeUrl(existing.pdf_link, false) : "");
@@ -82,6 +94,9 @@ function validateAndNormalizeBook(raw, existing) {
   if (!author || author.length < 1) {
     return { error: "অনুগ্রহ করে লেখকের নাম লিখুন।" };
   }
+  if (b.previewUrl && !previewUrl) {
+    return { error: "প্রিভিউ লিংকটি অবশ্যই http:// বা https:// দিয়ে শুরু হতে হবে।" };
+  }
   if (b.pdf_link && !pdfLink) {
     return { error: "PDF লিংকটি অবশ্যই http:// বা https:// দিয়ে শুরু হতে হবে।" };
   }
@@ -93,6 +108,8 @@ function validateAndNormalizeBook(raw, existing) {
       name,
       author,
       cover,
+      previewUrl,
+      previewType,
       pdf_link: pdfLink,
       can_sell: canSell,
       featured,
@@ -217,6 +234,8 @@ function publicBook(b) {
     name: b.name,
     author: b.author || "",
     cover: b.cover || "",
+    previewUrl: b.previewUrl || "",
+    previewType: b.previewType || "",
     can_sell: Boolean(b.can_sell !== false),
     featured: Boolean(b.featured),
     created_at: b.created_at || "",

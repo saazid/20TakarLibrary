@@ -1,6 +1,6 @@
 (function () {
   const { SECTIONS, store, esc } = window.LibraryApp;
-  const { renderNavbar, renderFooter, bindNavbarEvents, renderBookCard, openBuyModal } = window.LibraryUI;
+  const { renderNavbar, renderFooter, bindNavbarEvents, renderBookCard, openPreviewModal, openBuyModal } = window.LibraryUI;
 
   const sectionKey = document.body.dataset.section;
   const info = SECTIONS[sectionKey];
@@ -34,6 +34,13 @@
           <p>${q ? "অন্য কোনো নাম বা লেখকের নাম লিখে আবার চেষ্টা করুন।" : "শীঘ্রই এই ক্যাটাগরিতে নতুন বই যুক্ত করা হবে।"}</p>
           <a href="index.html#categories" class="btn btn-sm btn-yellow">← সব ক্যাটাগরি দেখুন</a>
         </div>`;
+
+    grid.querySelectorAll("[data-preview-id]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const book = categoryBooks.find(x => x.id === btn.dataset.previewId);
+        if (book) openPreviewModal(book);
+      });
+    });
 
     grid.querySelectorAll("[data-buy-id]").forEach(btn => {
       btn.addEventListener("click", () => {
