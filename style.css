@@ -2391,6 +2391,7 @@ body {
 }
 
 /* === Book Card Preview Button & Large Readable Preview Modal === */
+html.modal-open,
 body.modal-open {
   overflow: hidden;
   touch-action: none;
@@ -2452,12 +2453,12 @@ body.modal-open {
   }
 }
 
-dialog.modal.modal-preview {
+dialog.modal-preview {
   width: min(900px, 95vw) !important;
   max-width: 900px !important;
   height: auto;
-  max-height: 92dvh;
-  max-height: 92vh;
+  max-height: 92dvh !important;
+  max-height: 92vh !important;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -2465,7 +2466,7 @@ dialog.modal.modal-preview {
   border-radius: 16px;
 }
 
-dialog.modal.modal-preview:not([open]) {
+dialog.modal-preview:not([open]) {
   display: none;
 }
 
@@ -2640,11 +2641,11 @@ dialog.modal.modal-preview:not([open]) {
 }
 
 @media (max-width: 480px) {
-  dialog.modal.modal-preview {
-    width: 95vw;
-    max-width: 95vw;
-    max-height: 92dvh;
-    max-height: 92vh;
+  dialog.modal-preview {
+    width: 95vw !important;
+    max-width: 95vw !important;
+    max-height: 92dvh !important;
+    max-height: 92vh !important;
   }
 
   .preview-modal-head {

@@ -401,6 +401,7 @@
 
     dlg.classList.add("modal-preview");
     const unlockScroll = () => {
+      document.documentElement.classList.remove("modal-open");
       document.body.classList.remove("modal-open");
       dlg.classList.remove("modal-preview");
     };
@@ -645,6 +646,7 @@
       }
     }
 
+    document.documentElement.classList.add("modal-open");
     document.body.classList.add("modal-open");
     dlg.showModal();
   }
