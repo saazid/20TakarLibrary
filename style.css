@@ -2453,8 +2453,8 @@ body.modal-open {
 }
 
 dialog.modal.modal-preview {
-  width: min(900px, 95vw);
-  max-width: 900px;
+  width: min(900px, 95vw) !important;
+  max-width: 900px !important;
   height: auto;
   max-height: 92dvh;
   max-height: 92vh;
@@ -2571,17 +2571,32 @@ dialog.modal.modal-preview:not([open]) {
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  overflow: visible;
+  overflow: hidden;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.preview-img-stage.is-zoomed {
+  cursor: grab;
+  touch-action: none;
+}
+
+.preview-img-stage.is-dragging {
+  cursor: grabbing;
 }
 
 .preview-zoom-img {
   display: block;
   width: 100%;
-  max-width: none;
+  max-width: 100%;
   height: auto;
   border-radius: 10px;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
   background: #ffffff;
+  transform-origin: center center;
+  will-change: transform;
+  -webkit-user-drag: none;
 }
 
 .preview-pdf-wrap {

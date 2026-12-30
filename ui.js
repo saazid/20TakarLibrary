@@ -465,19 +465,184 @@
     };
 
     if (isValidHttp && !isPdf) {
+      const stageEl = document.querySelector(".preview-img-stage");
       const imgEl = document.getElementById("preview-zoom-img");
       const labelEl = document.getElementById("preview-zoom-label");
       const zIn = document.getElementById("preview-zoom-in");
       const zOut = document.getElementById("preview-zoom-out");
       const zReset = document.getElementById("preview-zoom-reset");
-      const applyZoom = next => {
-        zoomPct = Math.max(75, Math.min(250, next));
-        if (imgEl) imgEl.style.width = zoomPct + "%";
-        if (labelEl) labelEl.textContent = zoomPct + "%";
+
+      let scale = 1;
+      let tx = 0;
+      let ty = 0;
+
+      const clampPan = (nx, ny, s) => {
+        if (!stageEl || !imgEl || s <= 1) return { x: 0, y: 0 };
+        const baseW = imgEl.offsetWidth || stageEl.clientWidth;
+        const baseH = imgEl.offsetHeight || stageEl.clientHeight;
+        const maxX = Math.max(0, (baseW * s - stageEl.clientWidth) / 2 + 24);
+        const maxY = Math.max(0, (baseH * s - stageEl.clientHeight) / 2 + 24);
+        return {
+          x: Math.max(-maxX, Math.min(maxX, nx)),
+          y: Math.max(-maxY, Math.min(maxY, ny))
+        };
       };
-      if (zIn) zIn.addEventListener("click", () => applyZoom(zoomPct + 30));
-      if (zOut) zOut.addEventListener("click", () => applyZoom(zoomPct - 30));
-      if (zReset) zReset.addEventListener("click", () => applyZoom(100));
+
+      const renderTransform = (smooth) => {
+        if (!imgEl || !stageEl) return;
+        const clamped = clampPan(tx, ty, scale);
+        tx = clamped.x;
+        ty = clamped.y;
+        imgEl.style.transition = smooth ? "transform 0.18s ease-out" : "none";
+        imgEl.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${scale})`;
+        stageEl.classList.toggle("is-zoomed", scale > 1);
+        stageEl.style.touchAction = scale > 1 ? "none" : "pan-y";
+        if (labelEl) labelEl.textContent = Math.round(scale * 100) + "%";
+      };
+
+      const setScale = (nextScale, smooth = true) => {
+        scale = Math.max(1, Math.min(4, Number(nextScale) || 1));
+        if (scale === 1) {
+          tx = 0;
+          ty = 0;
+        }
+        renderTransform(smooth);
+      };
+
+      if (zIn) zIn.addEventListener("click", () => setScale(scale + 0.4, true));
+      if (zOut) zOut.addEventListener("click", () => setScale(scale - 0.4, true));
+      if (zReset) zReset.addEventListener("click", () => setScale(1, true));
+
+      if (stageEl && imgEl) {
+        // Double-click on desktop
+        stageEl.addEventListener("dblclick", e => {
+          e.preventDefault();
+          setScale(scale > 1.1 ? 1 : 2.2, true);
+        });
+
+        // Mouse drag pan on desktop when zoomed in
+        let mouseDown = false;
+        let mStartX = 0;
+        let mStartY = 0;
+        let mOrigX = 0;
+        let mOrigY = 0;
+
+        stageEl.addEventListener("mousedown", e => {
+          if (scale <= 1 || e.button !== 0) return;
+          e.preventDefault();
+          mouseDown = true;
+          mStartX = e.clientX;
+          mStartY = e.clientY;
+          mOrigX = tx;
+          mOrigY = ty;
+          stageEl.classList.add("is-dragging");
+        });
+
+        window.addEventListener("mousemove", e => {
+          if (!mouseDown) return;
+          tx = mOrigX + (e.clientX - mStartX);
+          ty = mOrigY + (e.clientY - mStartY);
+          renderTransform(false);
+        });
+
+        const endMouseDrag = () => {
+          if (!mouseDown) return;
+          mouseDown = false;
+          stageEl.classList.remove("is-dragging");
+        };
+        window.addEventListener("mouseup", endMouseDrag);
+        dlg.addEventListener("close", () => window.removeEventListener("mouseup", endMouseDrag), { once: true });
+
+        // Touch Pinch-to-Zoom, Single-Finger Pan, and Double-Tap
+        let pinchStartDist = 0;
+        let pinchStartScale = 1;
+        let panStartX = 0;
+        let panStartY = 0;
+        let panOrigX = 0;
+        let panOrigY = 0;
+        let isPanning = false;
+        let isPinching = false;
+        let lastTapTime = 0;
+        let lastTapX = 0;
+        let lastTapY = 0;
+        let movedDuringTap = false;
+
+        const getDist = touches => Math.hypot(
+          touches[0].clientX - touches[1].clientX,
+          touches[0].clientY - touches[1].clientY
+        );
+
+        stageEl.addEventListener("touchstart", e => {
+          if (e.touches.length === 2) {
+            isPinching = true;
+            isPanning = false;
+            movedDuringTap = true;
+            pinchStartDist = getDist(e.touches) || 1;
+            pinchStartScale = scale;
+          } else if (e.touches.length === 1) {
+            isPinching = false;
+            movedDuringTap = false;
+            panStartX = e.touches[0].clientX;
+            panStartY = e.touches[0].clientY;
+            panOrigX = tx;
+            panOrigY = ty;
+            if (scale > 1) {
+              isPanning = true;
+            }
+          }
+        }, { passive: true });
+
+        stageEl.addEventListener("touchmove", e => {
+          if (e.touches.length === 2 && isPinching) {
+            e.preventDefault();
+            const dist = getDist(e.touches);
+            scale = Math.max(1, Math.min(4, pinchStartScale * (dist / pinchStartDist)));
+            if (scale === 1) {
+              tx = 0;
+              ty = 0;
+            }
+            renderTransform(false);
+          } else if (e.touches.length === 1) {
+            const dx = e.touches[0].clientX - panStartX;
+            const dy = e.touches[0].clientY - panStartY;
+            if (Math.hypot(dx, dy) > 8) movedDuringTap = true;
+            if (isPanning && scale > 1) {
+              e.preventDefault();
+              tx = panOrigX + dx;
+              ty = panOrigY + dy;
+              renderTransform(false);
+            }
+          }
+        }, { passive: false });
+
+        stageEl.addEventListener("touchend", e => {
+          if (e.touches.length < 2) isPinching = false;
+          if (e.touches.length === 0) {
+            isPanning = false;
+            if (!movedDuringTap && e.changedTouches.length === 1) {
+              const now = Date.now();
+              const tap = e.changedTouches[0];
+              const dt = now - lastTapTime;
+              const dist = Math.hypot(tap.clientX - lastTapX, tap.clientY - lastTapY);
+              if (dt > 0 && dt < 300 && dist < 28) {
+                e.preventDefault();
+                setScale(scale > 1.1 ? 1 : 2.2, true);
+                lastTapTime = 0;
+              } else {
+                lastTapTime = now;
+                lastTapX = tap.clientX;
+                lastTapY = tap.clientY;
+              }
+            }
+          } else if (e.touches.length === 1 && scale > 1) {
+            isPanning = true;
+            panStartX = e.touches[0].clientX;
+            panStartY = e.touches[0].clientY;
+            panOrigX = tx;
+            panOrigY = ty;
+          }
+        }, { passive: false });
+      }
     }
 
     document.body.classList.add("modal-open");
